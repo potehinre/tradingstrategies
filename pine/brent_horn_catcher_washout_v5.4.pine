@@ -66,7 +66,7 @@ min_recent_range_pct = input.float(0.3, "Min recent range (% of price, 0=off)", 
 use_adx_filter = input.bool(true, "Anti-chop filter (ADX)",
      tooltip="Отсеивает пилу/боковик: ADX должен быть выше порога", group=grp_wave)
 adx_len = input.int(14, "ADX Period", minval=1, group=grp_wave)
-adx_threshold = input.float(26.0, "Min ADX", minval=0.0, step=1.0, group=grp_wave)
+adx_threshold = input.float(22.0, "Min ADX", minval=0.0, step=1.0, group=grp_wave)
 
 // ==========================================================
 // REVERSAL
@@ -109,7 +109,7 @@ use_regime_filter = input.bool(true, "Enable regime filter (master switch)",
 // --- Efficiency Ratio ---
 use_er = input.bool(true, "Use Efficiency Ratio filter", group=grp_regime)
 er_len = input.int(5, "ER Period", minval=3, maxval=50, group=grp_regime)
-min_er = input.float(0.65, "Min Efficiency Ratio", minval=0.0, maxval=1.0, step=0.05,
+min_er = input.float(0.5, "Min Efficiency Ratio", minval=0.0, maxval=1.0, step=0.05,
      tooltip="0 = боковик/пила, 1 = идеальное направленное движение.", group=grp_regime)
 
 // --- Multi-Bar Washout / Capitulation ---
