@@ -1,0 +1,333 @@
+//@version=6
+// BOT-TF: 1h — интервал, на котором работает стратегия (список: strategies/timeframes.md)
+strategy("BOT — Multi-Regime: Trend + Liquidity Sweep [v6]", overlay=true, 
+     initial_capital=1000, 
+     default_qty_type=strategy.percent_of_equity, 
+     default_qty_value=10, 
+     commission_type=strategy.commission.percent, 
+     commission_value=0.05,
+     max_lines_count=500, 
+     max_labels_count=500, 
+     max_boxes_count=500)
+
+// ==================== 1. НАСТРОЙКИ ====================
+
+// --- Переключатель режимов (ADX) ---
+adxLen = input.int(14, title="ADX Length (Regime Switch)", group="1. Regime Switch")
+adxThresh = input.float(19.0, title="ADX Threshold (Trend > X, Range < X)", group="1. Regime Switch")
+
+// --- ТРЕНДОВЫЙ РЕЖИМ (Оригинал из видео) ---
+useTrendMode = input.bool(true, title="Enable Trend Mode", group="2. Trend Mode", tooltip="Снимите галочку чтобы НЕ торговать тренд")
+obvSmaLen = input.int(74, title="OBV SMA Length", group="2. Trend Mode")
+useEmaFilter = input.bool(false, title="Enable EMA Filter", group="2. Trend Mode")
+emaLen = input.int(50, title="EMA Length", group="2. Trend Mode")
+atrLen = input.int(14, title="ATR Length", group="2. Trend Mode")
+trendSlAtrMult = input.float(2.0, title="Trend Stop Loss (ATR Mult)", group="2. Trend Mode")
+trendTpRR = input.float(4.5, title="Trend Take Profit (R/R Ratio)", group="2. Trend Mode")
+
+// --- БОКОВИК / СВИПЫ ЛИКВИДНОСТИ ---
+useRangeMode = input.bool(true, title="Enable Range Mode (Liquidity Sweeps)", group="3. Range Mode", tooltip="Снимите галочку чтобы НЕ торговать в боковике")
+
+// Пивоты и Свипы
+pivotLeft = input.int(14, title="Pivot Left Bars", group="3. Range Mode")
+pivotRight = input.int(3, title="Pivot Right Bars", minval=1, group="3. Range Mode", tooltip="Меньше = меньше лаг, больше = надежнее уровни")
+swingArea = input.string("Wick Extremity", title="Swing Area", options=["Wick Extremity", "Full Range"], group="3. Range Mode", tooltip="Wick = свип фитиля, Full Range = свип всего диапазона")
+useSweepConfirm = input.bool(true, title="Wait for Bullish/Bearish Close", group="3. Range Mode", tooltip="Требовать бычью/медвежью свечу после свипа")
+
+// Выходы в боковике (ATR + Trailing)
+rangeSlAtrMult = input.float(1.5, title="Range Stop Loss (ATR Mult)", group="3. Range Mode")
+rangeTpAtrMult = input.float(4.0, title="Range Take Profit (ATR Mult)", group="3. Range Mode")
+rangeTrailAtrMult = input.float(4.0, title="Range Trailing Stop (ATR Mult)", group="3. Range Mode")
+
+// --- Визуализация ---
+showPivots = input.bool(true, title="Show Swing High/Low Boxes", group="4. Visuals")
+showTradeLevels = input.bool(true, title="Show SL / TP Levels", group="4. Visuals")
+highlightEntry = input.bool(true, title="Highlight Entry Candles", group="4. Visuals")
+showExitLabels = input.bool(true, title="Show Exit Reason Labels (SL / TP / TRAIL)", group="4. Visuals")
+
+// --- Bot alerts ---
+webhookSecret = input.string("", title="Webhook secret", group="5. Bot Alerts", tooltip="Секрет из .env бота. Без него алерты будут отклонены.")
+sendAlerts = input.bool(true, title="Send events to the bot", group="5. Bot Alerts")
+
+// ==================== 2. РАСЧЕТ ИНДИКАТОРОВ ====================
+
+// Базовые индикаторы
+atr = ta.atr(atrLen)
+[diPlus, diMinus, adx] = ta.dmi(adxLen, adxLen)
+obv = ta.obv
+obvSma = ta.sma(obv, obvSmaLen)
+ema = ta.ema(close, emaLen)
+
+// Контракт алерта: bar1_* — последняя закрытая свеча (по ней вход),
+// bar2_* — предыдущая, время открытия в миллисекундах, atr — ATR на TV.
+// trail всегда null: стоп ведёт сама стратегия и присылает trail_update,
+// потому что нативный трейлинг брокера в песочнице не двигает стоп.
+f_num(float value) =>
+    na(value) ? "null" : str.tostring(value, format.mintick)
+
+f_bar(string prefix, int openedAt, float o, float h, float l, float c) =>
+    ('"' + prefix + '_time":' + str.tostring(openedAt) +
+     ',"' + prefix + '_open":' + f_num(o) +
+     ',"' + prefix + '_high":' + f_num(h) +
+     ',"' + prefix + '_low":' + f_num(l) +
+     ',"' + prefix + '_close":' + f_num(c))
+
+f_bot_event(string eventName, string side, float price, float sl, float tp, float atrIn) =>
+    ('{"secret":"' + webhookSecret +
+     '","ticker":"' + syminfo.tickerid +
+     '","strategy":"bot_silv_sweep_trend"' +
+     ',"event":"' + eventName +
+     '","action":"' + side +
+     '","tf":"' + timeframe.period +
+     '","tv_price":' + f_num(price) +
+     ',"close":' + f_num(close) +
+     ',"sl":' + f_num(sl) +
+     ',"tp":' + f_num(tp) +
+     ',"trail":null' +
+     ',"atr":' + f_num(atrIn) +
+     ',"timestamp":' + str.tostring(int(math.floor(timenow / 1000))) +
+     ',' + f_bar("bar2", time[1], open[1], high[1], low[1], close[1]) +
+     ',' + f_bar("bar1", time, open, high, low, close) +
+     '}')
+
+// Режимы рынка
+isTrendMode = adx > adxThresh
+isRangeMode = adx < adxThresh
+
+// ==================== 3. ПИВОТЫ И СВИПЫ (Логика из файла) ====================
+
+n = bar_index
+
+// --- Pivot High ---
+ph = ta.pivothigh(pivotLeft, pivotRight)
+var float phTop = na
+var float phBtm = na
+var int phX1 = na
+var box phBx = box.new(na, na, na, na, bgcolor=color.new(color.red, 80), border_color=na)
+var line phLvl = na
+var bool phSwept = false
+
+if not na(ph)
+    phTop := high[pivotRight]
+    phBtm := swingArea == "Wick Extremity" ? math.max(close[pivotRight], open[pivotRight]) : low[pivotRight]
+    phX1 := n - pivotRight
+    phSwept := false // Сбрасываем флаг при новом пивоте
+    if showPivots
+        box.set_lefttop(phBx, phX1, phTop)
+        box.set_rightbottom(phBx, phX1, phBtm)
+        line.delete(phLvl)
+        phLvl := line.new(phX1, phTop, n, phTop, color=color.red, style=line.style_dashed)
+else if not na(phTop) and showPivots
+    box.set_right(phBx, n)
+    line.set_x2(phLvl, n)
+    if close > phTop
+        line.set_color(phLvl, color.new(color.red, 80))
+
+// --- Pivot Low ---
+pl = ta.pivotlow(pivotLeft, pivotRight)
+var float plTop = na
+var float plBtm = na
+var int plX1 = na
+var box plBx = box.new(na, na, na, na, bgcolor=color.new(color.teal, 80), border_color=na)
+var line plLvl = na
+var bool plSwept = false
+
+if not na(pl)
+    plTop := swingArea == "Wick Extremity" ? math.min(close[pivotRight], open[pivotRight]) : high[pivotRight]
+    plBtm := low[pivotRight]
+    plX1 := n - pivotRight
+    plSwept := false // Сбрасываем флаг при новом пивоте
+    if showPivots
+        box.set_lefttop(plBx, plX1, plTop)
+        box.set_rightbottom(plBx, plX1, plBtm)
+        line.delete(plLvl)
+        plLvl := line.new(plX1, plBtm, n, plBtm, color=color.teal, style=line.style_dashed)
+else if not na(plBtm) and showPivots
+    box.set_right(plBx, n)
+    line.set_x2(plLvl, n)
+    if close < plBtm
+        line.set_color(plLvl, color.new(color.teal, 80))
+
+// --- Условия свипа ---
+longSweep = false
+shortSweep = false
+
+if not na(plBtm)
+    longSweep := low < plBtm and close > plBtm
+    if useSweepConfirm
+        longSweep := longSweep and (close > open)
+
+if not na(phTop)
+    shortSweep := high > phTop and close < phTop
+    if useSweepConfirm
+        shortSweep := shortSweep and (close < open)
+
+// Базовые условия входа в боковике (с защитой от повторного входа)
+baseLongSweep = longSweep and strategy.position_size <= 0 and not plSwept
+baseShortSweep = shortSweep and strategy.position_size >= 0 and not phSwept
+
+// ==================== 4. ТРЕНДОВЫЕ СИГНАЛЫ ====================
+
+trendLongBase = adx > adxThresh and ta.crossover(diPlus, diMinus) and obv > obvSma
+trendShortBase = adx > adxThresh and ta.crossunder(diPlus, diMinus) and obv < obvSma
+
+trendLongCond = useTrendMode and isTrendMode and trendLongBase and (useEmaFilter ? close > ema : true)
+trendShortCond = useTrendMode and isTrendMode and trendShortBase and (useEmaFilter ? close < ema : true)
+
+// ==================== 5. ВХОД В СДЕЛКУ ====================
+
+// Точные уровни для алертов: заполняются на баре сигнала и используются
+// на баре, когда позиция уже открыта.
+var string pendingKind = ""
+var float pendingSl = na
+var float pendingTp = na
+
+// Тренд
+if trendLongCond
+    strategy.entry("Trend Long", strategy.long)
+    pendingKind := "trend_long"
+    pendingSl := close - trendSlAtrMult * atr
+    pendingTp := close + trendTpRR * (close - pendingSl)
+if trendShortCond
+    strategy.entry("Trend Short", strategy.short)
+    pendingKind := "trend_short"
+    pendingSl := close + trendSlAtrMult * atr
+    pendingTp := close - trendTpRR * (pendingSl - close)
+
+// Боковик (свипы) - БЕЗ HMA, только фильтр ADX
+if useRangeMode and isRangeMode and baseLongSweep
+    strategy.entry("Range Long", strategy.long)
+    plSwept := true
+    pendingKind := "range_long"
+    pendingSl := close - rangeSlAtrMult * atr
+    pendingTp := close + rangeTpAtrMult * atr
+
+if useRangeMode and isRangeMode and baseShortSweep
+    strategy.entry("Range Short", strategy.short)
+    phSwept := true
+    pendingKind := "range_short"
+    pendingSl := close + rangeSlAtrMult * atr
+    pendingTp := close - rangeTpAtrMult * atr
+
+// ==================== 6. ВЫХОД - ТРЕНД (Оригинал: фиксированный SL/TP) ====================
+
+if strategy.position_size > 0 and isTrendMode and trendLongCond[1]
+    sl = close[1] - (trendSlAtrMult * atr[1])
+    tp = close[1] + (trendTpRR * (close[1] - sl))
+    strategy.exit("Trend Long Exit", "Trend Long", stop=sl, limit=tp)
+
+if strategy.position_size < 0 and isTrendMode and trendShortCond[1]
+    sl = close[1] + (trendSlAtrMult * atr[1])
+    tp = close[1] - (trendTpRR * (sl - close[1]))
+    strategy.exit("Trend Short Exit", "Trend Short", stop=sl, limit=tp)
+
+// ==================== 7. ВЫХОД - БОКОВИК (ATR SL/TP + Trailing) ====================
+
+// Трейлинг ведёт сама стратегия, а не trail_points: бэктест и бот должны
+// видеть один и тот же уровень стопа — иначе нативный трейлинг TradingView
+// и брокера разъедутся, и сравнение перестанет что-то значить.
+var float rangeTrailLong = na
+var float rangeTrailShort = na
+
+if strategy.position_size > 0 and isRangeMode
+    rangeLongSL = strategy.position_avg_price - (atr * rangeSlAtrMult)
+    rangeLongTP = strategy.position_avg_price + (atr * rangeTpAtrMult)
+    rawTrailLong = close - atr * rangeTrailAtrMult
+    rangeTrailLong := na(rangeTrailLong) ? math.max(rawTrailLong, rangeLongSL) : math.max(rangeTrailLong, rawTrailLong)
+    strategy.exit("Range Long Exit", "Range Long", stop=rangeTrailLong, limit=rangeLongTP)
+else
+    rangeTrailLong := na
+
+if strategy.position_size < 0 and isRangeMode
+    rangeShortSL = strategy.position_avg_price + (atr * rangeSlAtrMult)
+    rangeShortTP = strategy.position_avg_price - (atr * rangeTpAtrMult)
+    rawTrailShort = close + atr * rangeTrailAtrMult
+    rangeTrailShort := na(rangeTrailShort) ? math.min(rawTrailShort, rangeShortSL) : math.min(rangeTrailShort, rawTrailShort)
+    strategy.exit("Range Short Exit", "Range Short", stop=rangeTrailShort, limit=rangeShortTP)
+else
+    rangeTrailShort := na
+
+// ==================== 7b. BOT ALERTS ====================
+float entrySl = pendingSl
+float entryTp = pendingTp
+if pendingKind == "range_long"
+    entrySl := close - rangeSlAtrMult * atr
+    entryTp := close + rangeTpAtrMult * atr
+else if pendingKind == "range_short"
+    entrySl := close + rangeSlAtrMult * atr
+    entryTp := close - rangeTpAtrMult * atr
+
+bool entryLong = trendLongCond or (useRangeMode and isRangeMode and baseLongSweep)
+bool entryShort = trendShortCond or (useRangeMode and isRangeMode and baseShortSweep)
+float prevPosition = nz(strategy.position_size[1], 0.0)
+float currentPosition = strategy.position_size
+bool closedLong = currentPosition <= 0 and prevPosition > 0
+bool closedShort = currentPosition >= 0 and prevPosition < 0
+
+bool botReady = sendAlerts and webhookSecret != "" and not na(atr) and atr > 0
+// В боковике стоп подтягивается, и бот должен повторить это у брокера.
+bool tightLong = isRangeMode and not na(rangeTrailLong) and not na(rangeTrailLong[1]) and rangeTrailLong > rangeTrailLong[1]
+bool tightShort = isRangeMode and not na(rangeTrailShort) and not na(rangeTrailShort[1]) and rangeTrailShort < rangeTrailShort[1]
+
+if botReady
+    if entryLong
+        if strategy.position_size < 0
+            alert(f_bot_event("reverse_long", "buy", close, entrySl, entryTp, atr), alert.freq_once_per_bar_close)
+        else if strategy.position_size == 0
+            alert(f_bot_event("entry_long", "buy", close, entrySl, entryTp, atr), alert.freq_once_per_bar_close)
+    if entryShort
+        if strategy.position_size > 0
+            alert(f_bot_event("reverse_short", "sell", close, entrySl, entryTp, atr), alert.freq_once_per_bar_close)
+        else if strategy.position_size == 0
+            alert(f_bot_event("entry_short", "sell", close, entrySl, entryTp, atr), alert.freq_once_per_bar_close)
+    if tightLong and not entryLong and not entryShort and not closedLong and not closedShort
+        alert(f_bot_event("trail_update", "buy", close, rangeTrailLong, na, atr), alert.freq_once_per_bar_close)
+    if tightShort and not entryLong and not entryShort and not closedLong and not closedShort
+        alert(f_bot_event("trail_update", "sell", close, rangeTrailShort, na, atr), alert.freq_once_per_bar_close)
+    if closedLong or closedShort
+        alert(f_bot_event("exit_strategy", closedLong ? "sell" : "buy", close, na, na, atr), alert.freq_once_per_bar_close)
+
+// ==================== 8. ВИЗУАЛИЗАЦИЯ ====================
+
+// Фон режимов
+bgcolor(isTrendMode ? color.new(color.blue, 92) : color.new(color.gray, 92), title="Regime Background")
+
+// EMA в тренде
+plot(useTrendMode and isTrendMode and useEmaFilter ? ema : na, title="EMA", color=color.new(color.yellow, 0), linewidth=2)
+
+// Уровни SL/TP для текущей позиции
+rawVisualStop = strategy.position_size > 0 ? strategy.position_avg_price - (atr * rangeSlAtrMult) : strategy.position_size < 0 ? strategy.position_avg_price + (atr * rangeSlAtrMult) : na
+rawVisualTarget = strategy.position_size > 0 ? strategy.position_avg_price + (atr * rangeTpAtrMult) : strategy.position_size < 0 ? strategy.position_avg_price - (atr * rangeTpAtrMult) : na
+plot(showTradeLevels and strategy.position_size != 0 ? rawVisualStop : na, title="Stop Loss (ATR)", color=color.red, linewidth=2, style=plot.style_linebr)
+plot(showTradeLevels and strategy.position_size != 0 ? rawVisualTarget : na, title="Take Profit (ATR)", color=color.lime, linewidth=2, style=plot.style_linebr)
+
+// Подсветка свечей входа
+barcolor(highlightEntry ? (trendLongCond or (useRangeMode and isRangeMode and baseLongSweep) ? color.lime : trendShortCond or (useRangeMode and isRangeMode and baseShortSweep) ? color.orange : na) : na, title="Entry Candle")
+
+// Метки сигналов
+plotshape(trendLongCond, title="Trend Long", text="T-BUY", style=shape.labelup, location=location.belowbar, color=color.green, textcolor=color.white, size=size.tiny)
+plotshape(trendShortCond, title="Trend Short", text="T-SELL", style=shape.labeldown, location=location.abovebar, color=color.red, textcolor=color.white, size=size.tiny)
+plotshape(useRangeMode and isRangeMode and baseLongSweep, title="Sweep Long", text="S-BUY", style=shape.circle, location=location.belowbar, color=color.teal, size=size.small)
+plotshape(useRangeMode and isRangeMode and baseShortSweep, title="Sweep Short", text="S-SELL", style=shape.circle, location=location.abovebar, color=color.purple, size=size.small)
+
+// --- Метки причин выхода (из вашего файла) ---
+var int processedClosedTrades = 0
+if showExitLabels and strategy.closedtrades > processedClosedTrades
+    for tradeNo = processedClosedTrades to strategy.closedtrades - 1
+        float tradeExitPrice = strategy.closedtrades.exit_price(tradeNo)
+        int tradeExitBar = strategy.closedtrades.exit_bar_index(tradeNo)
+        string tradeEntryId = strategy.closedtrades.entry_id(tradeNo)
+        string exitComment = strategy.closedtrades.exit_comment(tradeNo)
+        
+        bool isRangeTrade = tradeEntryId == "Range Long" or tradeEntryId == "Range Short"
+        string exitText = exitComment == "TP" ? "TP ✓" : exitComment == "TRAIL" ? "TRAIL" : "SL "
+        color exitColor = exitComment == "TP" ? color.lime : exitComment == "TRAIL" ? color.orange : color.red
+        string exitStyle = (tradeEntryId == "Trend Long" or tradeEntryId == "Range Long") ? label.style_label_down : label.style_label_up
+        
+        label.new(tradeExitBar, tradeExitPrice,
+             text=exitText + "\n" + str.tostring(tradeExitPrice, format.mintick),
+             xloc=xloc.bar_index, yloc=yloc.price,
+             style=exitStyle, color=exitColor, textcolor=color.white, size=size.small)
+             
+    if strategy.closedtrades > processedClosedTrades
+        processedClosedTrades := strategy.closedtrades

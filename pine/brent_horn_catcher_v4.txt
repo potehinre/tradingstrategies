@@ -1,0 +1,888 @@
+//@version=6
+indicator("BB Horn Catcher v4", overlay=true, max_labels_count=500)
+
+// ==========================================================
+// BOLLINGER BANDS
+// ==========================================================
+
+grp_bb = "Bollinger Bands"
+
+bb_len = input.int(
+     20,
+     "BB Period",
+     minval=1,
+     group=grp_bb
+)
+
+bb_mult = input.float(
+     2.0,
+     "BB Multiplier",
+     minval=0.1,
+     step=0.1,
+     group=grp_bb
+)
+
+
+// ==========================================================
+// EXTREME / MEMORY
+// ==========================================================
+
+grp_extreme = "Extreme Detection"
+
+memory_bars = input.int(
+     5,
+     "Extreme memory",
+     minval=1,
+     maxval=15,
+     tooltip="Сколько свечей после касания/выхода к BB искать разворот",
+     group=grp_extreme
+)
+
+near_band_pct = input.float(
+     15.0,
+     "Near BB zone %",
+     minval=0.0,
+     maxval=100.0,
+     step=1.0,
+     tooltip="Создаём кандидата, когда цена находится в этой части BB возле внешней полосы",
+     group=grp_extreme
+)
+
+
+// ==========================================================
+// REVERSAL
+// ==========================================================
+
+grp_reversal = "Reversal"
+
+use_midpoint_filter = input.bool(
+     true,
+     "Require rejection of previous candle",
+     tooltip="Свеча разворота должна закрыться дальше середины предыдущей свечи. Это защищает от маленького отката после пампа.",
+     group=grp_reversal
+)
+
+reversal_body_atr = input.float(
+     0.10,
+     "Minimum reversal body / ATR",
+     minval=0.0,
+     step=0.05,
+     group=grp_reversal
+)
+
+
+// ==========================================================
+// ATR
+// ==========================================================
+
+grp_atr = "ATR"
+
+atr_len = input.int(
+     14,
+     "ATR Period",
+     minval=1,
+     group=grp_atr
+)
+
+atr = ta.atr(atr_len)
+
+
+// ==========================================================
+// VOLUME
+// ==========================================================
+
+grp_volume = "Volume"
+
+use_volume = input.bool(
+     true,
+     "Use volume filter",
+     group=grp_volume
+)
+
+vol_period = input.int(
+     20,
+     "Average volume",
+     minval=1,
+     group=grp_volume
+)
+
+vol_mult = input.float(
+     1.2,
+     "Volume multiplier",
+     minval=0.1,
+     step=0.1,
+     group=grp_volume
+)
+
+
+// ==========================================================
+// TREND FILTER
+// ==========================================================
+
+grp_trend = "Pump Protection"
+
+use_pump_filter = input.bool(
+     true,
+     "Protect against strong pump/dump",
+     group=grp_trend
+)
+
+basis_slope_len = input.int(
+     3,
+     "Basis slope period",
+     minval=1,
+     maxval=10,
+     group=grp_trend
+)
+
+
+// ==========================================================
+// VISUAL
+// ==========================================================
+
+grp_visual = "Visual"
+
+show_vwap = input.bool(
+     true,
+     "Show VWAP",
+     group=grp_visual
+)
+
+show_candidates = input.bool(
+     false,
+     "Show candidate",
+     group=grp_visual
+)
+
+
+// ==========================================================
+// BOT INTEGRATION
+// ==========================================================
+//
+// Бот принимает сигналы только как JSON из alert(), а не как текст
+// из alertcondition. Событие reverse_* ведёт себя так:
+//
+//   • позиции нет       → обычный вход (карточка «Открыть …»);
+//   • открыта обратная  → разворот одной карточкой;
+//   • открыта та же     → информационное сообщение, сделки нет.
+// ==========================================================
+
+grp_bot = "Bot integration"
+
+webhookSecret = input.string(
+     "",
+     "Webhook secret",
+     group=grp_bot,
+     tooltip="Секрет из .env бота (TVBOT_WEBHOOK_SECRET). Без него алерты отклоняются."
+)
+
+sendToBot = input.bool(
+     true,
+     "Send signals to bot",
+     group=grp_bot
+)
+
+rrRatio = input.float(
+     2.0,
+     "Take profit, R",
+     minval=0.5,
+     step=0.1,
+     group=grp_bot,
+     tooltip="Тейк = вход + R × риск. 2.0 — прибыль вдвое больше риска."
+)
+
+maxSlAtr = input.float(
+     3.0,
+     "Max stop, ATR",
+     minval=0.5,
+     step=0.1,
+     group=grp_bot,
+     tooltip="Стоп не дальше этого расстояния от входа, иначе объём станет крошечным."
+)
+
+minSlAtr = input.float(
+     0.3,
+     "Min stop, ATR",
+     minval=0.1,
+     step=0.1,
+     group=grp_bot,
+     tooltip="Стоп не ближе этого расстояния, иначе его выбьет шумом."
+)
+
+useTrail = input.bool(
+     true,
+     "Native trailing",
+     group=grp_bot,
+     tooltip="Бот попросит брокера вести трейлинг; тейк при этом остаётся."
+)
+
+trailAtr = input.float(
+     1.0,
+     "Trailing distance, ATR",
+     minval=0.1,
+     step=0.1,
+     group=grp_bot
+)
+
+
+f_num(float value) =>
+    na(value) ? "null" : str.tostring(value)
+
+
+f_alert(string eventName, string action, float price, float sl, float tp, float trail) =>
+    '{"secret":"' + webhookSecret + '","ticker":"' + syminfo.tickerid + '","strategy":"horn_catcher","event":"' + eventName + '","action":"' + action + '","tf":"' + timeframe.period + '","tv_price":' + f_num(price) + ',"close":' + f_num(close) + ',"sl":' + f_num(sl) + ',"tp":' + f_num(tp) + ',"trail":' + f_num(trail) + ',"timestamp":' + str.tostring(int(math.floor(timenow / 1000))) + '}'
+
+
+// ==========================================================
+// BOLLINGER
+// ==========================================================
+
+basis = ta.sma(close, bb_len)
+
+dev = ta.stdev(
+     close,
+     bb_len
+)
+
+upper = basis + bb_mult * dev
+lower = basis - bb_mult * dev
+
+
+// ==========================================================
+// VWAP
+// ==========================================================
+
+vwap = ta.vwap(close)
+
+
+// ==========================================================
+// BB ZONES
+// ==========================================================
+//
+// Например near_band_pct = 15%:
+//
+// Upper candidate zone:
+// upper - 15% ширины BB
+//
+// Lower candidate zone:
+// lower + 15% ширины BB
+// ==========================================================
+
+bb_width = upper - lower
+
+upper_zone =
+     upper - bb_width * near_band_pct / 100.0
+
+lower_zone =
+     lower + bb_width * near_band_pct / 100.0
+
+
+// ==========================================================
+// EXTREME DETECTION
+// ==========================================================
+
+// Цена хотя бы вошла в верхнюю зону
+upper_touch =
+     high >= upper_zone
+
+// Цена хотя бы вошла в нижнюю зону
+lower_touch =
+     low <= lower_zone
+
+
+// ==========================================================
+// STATE
+// ==========================================================
+//
+//  0 = нет кандидата
+//  1 = ищем SHORT
+// -1 = ищем LONG
+// ==========================================================
+
+var int state = 0
+var int extreme_bar = na
+
+var float extreme_high = na
+var float extreme_low = na
+
+
+// ==========================================================
+// NEW SHORT CANDIDATE
+// ==========================================================
+
+if upper_touch
+    state := 1
+    extreme_bar := bar_index
+
+    if na(extreme_high)
+        extreme_high := high
+    else
+        extreme_high := math.max(extreme_high, high)
+
+    extreme_low := na
+
+
+// ==========================================================
+// NEW LONG CANDIDATE
+// ==========================================================
+
+if lower_touch
+    state := -1
+    extreme_bar := bar_index
+
+    if na(extreme_low)
+        extreme_low := low
+    else
+        extreme_low := math.min(extreme_low, low)
+
+    extreme_high := na
+
+
+// ==========================================================
+// AGE
+// ==========================================================
+
+candidate_age =
+     not na(extreme_bar)
+     ? bar_index - extreme_bar
+     : na
+
+
+// ==========================================================
+// UPDATE EXTREME WHILE CANDIDATE EXISTS
+// ==========================================================
+
+if state == 1
+    extreme_high :=
+         na(extreme_high)
+         ? high
+         : math.max(extreme_high, high)
+
+if state == -1
+    extreme_low :=
+         na(extreme_low)
+         ? low
+         : math.min(extreme_low, low)
+
+
+// ==========================================================
+// EXPIRE
+// ==========================================================
+
+if state != 0 and not na(candidate_age) and candidate_age > memory_bars
+    state := 0
+    extreme_bar := na
+    extreme_high := na
+    extreme_low := na
+
+
+// ==========================================================
+// CANDLE BODY
+// ==========================================================
+
+body = math.abs(close - open)
+
+body_atr =
+     atr > 0
+     ? body / atr
+     : 0.0
+
+body_ok =
+     body_atr >= reversal_body_atr
+
+
+// ==========================================================
+// PREVIOUS CANDLE MIDPOINT
+// ==========================================================
+
+previous_midpoint =
+     (high[1] + low[1]) / 2.0
+
+
+// ==========================================================
+// SHORT REVERSAL
+// ==========================================================
+
+// Самое раннее базовое подтверждение:
+// текущая свеча красная и закрывается ниже предыдущего close.
+
+short_basic =
+     close < open and
+     close < close[1]
+
+
+// Защита от маленького отката после пампа:
+//
+// красная свеча должна закрыться ниже середины
+// предыдущей свечи.
+
+short_midpoint_rejection =
+     close < previous_midpoint
+
+
+short_reversal =
+     short_basic and
+     body_ok and
+     (
+         not use_midpoint_filter
+         or short_midpoint_rejection
+     )
+
+
+// ==========================================================
+// LONG REVERSAL
+// ==========================================================
+
+long_basic =
+     close > open and
+     close > close[1]
+
+
+long_midpoint_rejection =
+     close > previous_midpoint
+
+
+long_reversal =
+     long_basic and
+     body_ok and
+     (
+         not use_midpoint_filter
+         or long_midpoint_rejection
+     )
+
+
+// ==========================================================
+// PUMP / DUMP PROTECTION
+// ==========================================================
+//
+// Не запрещаем все контртрендовые сделки.
+//
+// Просто блокируем случай:
+//
+// сильный импульс + крошечный встречный откат.
+//
+// Для этого смотрим на направление Basis.
+// ==========================================================
+
+basis_slope =
+     basis - basis[basis_slope_len]
+
+
+// Сильное направление basis
+bullish_structure =
+     basis_slope > 0
+
+bearish_structure =
+     basis_slope < 0
+
+
+// Насколько текущая свеча реально вернулась
+// относительно предыдущего экстремального бара.
+
+short_rejection_strength =
+     not na(extreme_high) and
+     close < extreme_high
+
+long_rejection_strength =
+     not na(extreme_low) and
+     close > extreme_low
+
+
+// ==========================================================
+// VOLUME
+// ==========================================================
+
+vol_ma = ta.sma(
+     volume,
+     vol_period
+)
+
+volume_ok =
+     not use_volume or
+     volume > vol_ma * vol_mult
+
+
+// ==========================================================
+// FINAL SIGNAL
+// ==========================================================
+//
+// Важный момент:
+//
+// Мы НЕ требуем:
+//
+// close > upper
+// close < lower
+//
+// И НЕ требуем:
+//
+// следующую свечу
+//
+// Поэтому разворот внутри BB тоже может дать сигнал.
+// ==========================================================
+
+short_signal =
+     state == 1 and
+     not na(candidate_age) and
+     candidate_age > 0 and
+     short_reversal and
+     short_rejection_strength and
+     volume_ok
+
+
+long_signal =
+     state == -1 and
+     not na(candidate_age) and
+     candidate_age > 0 and
+     long_reversal and
+     long_rejection_strength and
+     volume_ok
+
+
+// ==========================================================
+// ADDITIONAL PROTECTION AGAINST PUMP
+// ==========================================================
+//
+// Мы используем более умный вариант:
+//
+// Если Basis растёт, short разрешён только если
+// разворотная свеча действительно прошла midpoint.
+//
+// Аналогично для Long.
+//
+// Это не убивает ранние сигналы,
+// а только отсекает слабые контрсвечи.
+// ==========================================================
+
+short_final =
+     short_signal and
+     (
+         not use_pump_filter
+         or not bullish_structure
+         or short_midpoint_rejection
+     )
+
+long_final =
+     long_signal and
+     (
+         not use_pump_filter
+         or not bearish_structure
+         or long_midpoint_rejection
+     )
+
+
+// ==========================================================
+// BOT LEVELS
+// ==========================================================
+//
+// Стоп ставится за экстремум кандидата (для лонга — ниже минимума,
+// для шорта — выше максимума) и ограничивается корридором ATR.
+// Тейк считается от риска по заданному отношению R.
+
+float slBuffer = atr * 0.1
+
+float longSlRaw =
+     na(extreme_low)
+     ? low - slBuffer
+     : math.min(extreme_low, low) - slBuffer
+
+float longSl = math.max(longSlRaw, close - atr * maxSlAtr)
+longSl := math.min(longSl, close - atr * minSlAtr)
+
+float longRisk = close - longSl
+float longTp = close + longRisk * rrRatio
+
+float shortSlRaw =
+     na(extreme_high)
+     ? high + slBuffer
+     : math.max(extreme_high, high) + slBuffer
+
+float shortSl = math.min(shortSlRaw, close + atr * maxSlAtr)
+shortSl := math.max(shortSl, close + atr * minSlAtr)
+
+float shortRisk = shortSl - close
+float shortTp = close - shortRisk * rrRatio
+
+float trailDist = useTrail ? atr * trailAtr : na
+
+bool botReady =
+     sendToBot and
+     webhookSecret != "" and
+     not na(atr) and
+     atr > 0
+
+
+// ==========================================================
+// RESET AFTER SIGNAL
+// ==========================================================
+
+if short_final or long_final
+    state := 0
+    extreme_bar := na
+    extreme_high := na
+    extreme_low := na
+
+
+// ==========================================================
+// BOT ALERTS
+// ==========================================================
+//
+// TradingView: создайте алерт с Condition → «Any alert() function call»,
+// Message оставьте пустым и укажите вебхук бота.
+
+if long_final and botReady
+    alert(f_alert("reverse_long", "buy", close, longSl, longTp, trailDist), alert.freq_once_per_bar_close)
+
+if short_final and botReady
+    alert(f_alert("reverse_short", "sell", close, shortSl, shortTp, trailDist), alert.freq_once_per_bar_close)
+
+
+// ==========================================================
+// BOLLINGER PLOTS
+// ==========================================================
+
+p_basis = plot(
+     basis,
+     title="BB Basis",
+     color=color.blue,
+     linewidth=2
+)
+
+p_upper = plot(
+     upper,
+     title="Upper BB",
+     color=color.red,
+     linewidth=1
+)
+
+p_lower = plot(
+     lower,
+     title="Lower BB",
+     color=color.green,
+     linewidth=1
+)
+
+fill(
+     p_upper,
+     p_lower,
+     color=color.new(color.gray, 95),
+     title="BB Zone"
+)
+
+
+// ==========================================================
+// VWAP
+// ==========================================================
+
+plot(
+     show_vwap ? vwap : na,
+     title="VWAP",
+     color=color.orange,
+     linewidth=2
+)
+
+
+// ==========================================================
+// CANDIDATES
+// ==========================================================
+
+plotshape(
+     show_candidates and
+     state == 1 and
+     candidate_age == 0,
+     title="Short Candidate",
+     style=shape.circle,
+     location=location.abovebar,
+     color=color.orange,
+     size=size.tiny
+)
+
+plotshape(
+     show_candidates and
+     state == -1 and
+     candidate_age == 0,
+     title="Long Candidate",
+     style=shape.circle,
+     location=location.belowbar,
+     color=color.aqua,
+     size=size.tiny
+)
+
+
+// ==========================================================
+// SIGNALS
+// ==========================================================
+
+plotshape(
+     long_final,
+     title="LONG",
+     style=shape.triangleup,
+     location=location.belowbar,
+     color=color.lime,
+     size=size.normal,
+     text="L"
+)
+
+plotshape(
+     short_final,
+     title="SHORT",
+     style=shape.triangledown,
+     location=location.abovebar,
+     color=color.red,
+     size=size.normal,
+     text="S"
+)
+
+
+// ==========================================================
+// BAR COLOR
+// ==========================================================
+
+barcolor(
+     long_final
+     ? color.lime
+     : short_final
+         ? color.orange
+         : na
+)
+
+
+// ==========================================================
+// ALERTS
+// ==========================================================
+
+alertcondition(
+     long_final,
+     title="BB Long Reversal",
+     message="BB Horn Catcher v4 LONG"
+)
+
+alertcondition(
+     short_final,
+     title="BB Short Reversal",
+     message="BB Horn Catcher v4 SHORT"
+)
+
+alertcondition(
+     long_final or short_final,
+     title="BB Reversal",
+     message="BB Horn Catcher v4 REVERSAL"
+)
+
+
+// ==========================================================
+// INFO TABLE
+// ==========================================================
+
+var table info =
+     table.new(
+         position.top_right,
+         2,
+         7,
+         border_width=1
+     )
+
+if barstate.islast
+
+    table.cell(
+         info,
+         0,
+         0,
+         "BB Basis"
+    )
+
+    table.cell(
+         info,
+         1,
+         0,
+         str.tostring(basis, "#.###")
+    )
+
+    table.cell(
+         info,
+         0,
+         1,
+         "Upper BB"
+    )
+
+    table.cell(
+         info,
+         1,
+         1,
+         str.tostring(upper, "#.###")
+    )
+
+    table.cell(
+         info,
+         0,
+         2,
+         "Lower BB"
+    )
+
+    table.cell(
+         info,
+         1,
+         2,
+         str.tostring(lower, "#.###")
+    )
+
+    table.cell(
+         info,
+         0,
+         3,
+         "BB Width"
+    )
+
+    table.cell(
+         info,
+         1,
+         3,
+         str.tostring(bb_width, "#.###")
+    )
+
+    table.cell(
+         info,
+         0,
+         4,
+         "State"
+    )
+
+    table.cell(
+         info,
+         1,
+         4,
+         state == 1
+             ? "SHORT"
+             : state == -1
+                 ? "LONG"
+                 : "NONE"
+    )
+
+    table.cell(
+         info,
+         0,
+         5,
+         "Age"
+    )
+
+    table.cell(
+         info,
+         1,
+         5,
+         na(candidate_age)
+             ? "-"
+             : str.tostring(candidate_age)
+    )
+
+    table.cell(
+         info,
+         0,
+         6,
+         "ATR"
+    )
+
+    table.cell(
+         info,
+         1,
+         6,
+         str.tostring(atr, "#.###")
+    )

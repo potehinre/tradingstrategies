@@ -1,0 +1,148 @@
+//@version=6
+// BOT-TF: 1m — the interval the strategy runs on (list: strategies/timeframes.md)
+strategy(
+     "Smoke Corner Cases",
+     overlay=true,
+     pyramiding=10,
+     initial_capital=10000,
+     process_orders_on_close=true
+     )
+
+// ==========================================================
+// SETTINGS
+// ==========================================================
+grp = "Smoke settings"
+webhookSecret = input.string("", "Webhook secret", group=grp,
+     tooltip="The secret from the bot's .env. Without it every alert is rejected.")
+barsPerCase = input.int(5, "Bars per case", minval=1, maxval=100, group=grp,
+     tooltip="On a 1m chart 5 bars means 5 minutes between cases.")
+startTime = input.time(timestamp("2026-01-01T00:00:00"), "Start time", group=grp,
+     tooltip="Set it to the current time (or a couple of minutes ahead) before creating the alert: the cycle starts at case 0 after that moment.")
+caseStart = input.int(0, "Start case (0-19)", minval=0, maxval=19, group=grp,
+     tooltip="Lets you start from the case you need without running the whole cycle.")
+staleMinutes = input.int(20, "Signal staleness, minutes", minval=1, group=grp)
+unknownTicker = input.string("TVC:UNKNOWN", "Unknown ticker", group=grp)
+slPct = input.float(1.0, "SL at entry, %", minval=0.1, step=0.1, group=grp)
+tpPct = input.float(2.0, "TP at entry, %", minval=0.1, step=0.1, group=grp)
+trailPct = input.float(0.5, "Native trailing distance, %", minval=0.1, step=0.1, group=grp)
+tightenPct = input.float(0.5, "Tighten the trailing stop, %", minval=0.1, step=0.1, group=grp)
+loosenPct = input.float(2.0, "Loosen the trailing stop, %", minval=0.1, step=0.1, group=grp)
+enableAlerts = input.bool(true, "Send alerts", group=grp)
+
+// ==========================================================
+// JSON FOR THE BOT
+// ==========================================================
+f_num(float value) =>
+    na(value) ? "null" : str.tostring(value)
+
+f_msg(string tick, string eventName, string action, float price, float sl, float tp, float trail, int ts) =>
+    '{"secret":"' + webhookSecret + '","ticker":"' + tick + '","strategy":"smoke_corner_cases","event":"' + eventName + '","action":"' + action + '","tf":"' + timeframe.period + '","tv_price":' + f_num(price) + ',"close":' + f_num(close) + ',"sl":' + f_num(sl) + ',"tp":' + f_num(tp) + ',"trail":' + f_num(trail) + ',"timestamp":' + str.tostring(ts) + '}'
+
+// ==========================================================
+// CASE SCHEDULE
+// ==========================================================
+int nowTs = int(math.floor(timenow / 1000))
+var int startBar = na
+if na(startBar) and time >= startTime
+    startBar := bar_index
+int elapsed = na(startBar) ? -1 : bar_index - startBar
+bool fire = not na(startBar) and elapsed >= 0 and elapsed % barsPerCase == 0 and barstate.isconfirmed
+int caseNo = na(startBar) ? -1 : (int(math.floor(elapsed / barsPerCase)) + caseStart) % 20
+
+float entry = close
+float longSl = entry * (1 - slPct / 100)
+float longTp = entry * (1 + tpPct / 100)
+float shortSl = entry * (1 + slPct / 100)
+float shortTp = entry * (1 - tpPct / 100)
+float trailDist = entry * trailPct / 100
+float refPrice = na(strategy.position_avg_price) ? close : strategy.position_avg_price
+float tightenLong = refPrice * (1 - tightenPct / 100)
+float loosenShort = refPrice * (1 + loosenPct / 100)
+
+// The last reverse_short is needed for case 17 (duplicate).
+var string lastReverseMsg = ""
+
+// ==========================================================
+// EVENT GENERATION
+// ==========================================================
+if fire and enableAlerts
+    if caseNo == 0
+        // Long entry with exact SL/TP and native trailing.
+        alert(f_msg(syminfo.tickerid, "entry_long", "buy", entry, longSl, longTp, trailDist, nowTs), alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Long", strategy.long)
+    else if caseNo == 1
+        // Tighten the stop; the take-profit must survive.
+        alert(f_msg(syminfo.tickerid, "trail_update", "buy", entry, tightenLong, na, na, nowTs), alert.freq_once_per_bar_close)
+    else if caseNo == 2
+        // Take-profit exit: must execute automatically.
+        alert(f_msg(syminfo.tickerid, "exit_tp", "sell", entry, na, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.close_all()
+    else if caseNo == 3
+        // Short entry with native trailing.
+        alert(f_msg(syminfo.tickerid, "entry_short", "sell", entry, shortSl, shortTp, trailDist, nowTs), alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Short", strategy.short)
+    else if caseNo == 4
+        // Flip: short -> long in one card.
+        alert(f_msg(syminfo.tickerid, "reverse_long", "buy", entry, longSl, longTp, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Long", strategy.long)
+    else if caseNo == 5
+        // Stop-loss exit: automatically.
+        alert(f_msg(syminfo.tickerid, "exit_sl", "sell", entry, na, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.close_all()
+    else if caseNo == 6
+        // Entry without a take-profit.
+        alert(f_msg(syminfo.tickerid, "entry_long", "buy", entry, longSl, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Long", strategy.long)
+    else if caseNo == 7
+        // Trailing exit: automatically.
+        alert(f_msg(syminfo.tickerid, "exit_trail", "sell", entry, na, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.close_all()
+    else if caseNo == 8
+        // Entry with a fixed stop and no take-profit: gives the position for case 9.
+        alert(f_msg(syminfo.tickerid, "entry_long", "buy", entry, longSl, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Long", strategy.long)
+    else if caseNo == 9
+        // Removed event: exit_opposite is no longer accepted (400).
+        alert(f_msg(syminfo.tickerid, "exit_opposite", "sell", entry, na, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.close_all()
+    else if caseNo == 10
+        // Stale signal: the timestamp is 20 minutes old.
+        alert(f_msg(syminfo.tickerid, "entry_long", "buy", entry, longSl, longTp, na, nowTs - staleMinutes * 60), alert.freq_once_per_bar_close)
+    else if caseNo == 11
+        // Mismatch: event entry_long, action sell.
+        alert(f_msg(syminfo.tickerid, "entry_long", "sell", entry, longSl, longTp, na, nowTs), alert.freq_once_per_bar_close)
+    else if caseNo == 12
+        // Exit without a position: must be ignored silently.
+        alert(f_msg(syminfo.tickerid, "exit_sl", "sell", entry, na, na, na, nowTs), alert.freq_once_per_bar_close)
+    else if caseNo == 13
+        // Entry with fixed SL/TP.
+        alert(f_msg(syminfo.tickerid, "entry_long", "buy", entry, longSl, longTp, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Long", strategy.long)
+    else if caseNo == 14
+        // Flip: long -> short in one card.
+        lastReverseMsg := f_msg(syminfo.tickerid, "reverse_short", "sell", entry, shortSl, shortTp, na, nowTs)
+        alert(lastReverseMsg, alert.freq_once_per_bar_close)
+        strategy.entry("Smoke Short", strategy.short)
+    else if caseNo == 15
+        // Trying to loosen the short's stop: the bot must refuse.
+        alert(f_msg(syminfo.tickerid, "trail_update", "buy", entry, loosenShort, na, na, nowTs), alert.freq_once_per_bar_close)
+    else if caseNo == 16
+        // Short stop-loss exit: automatically.
+        alert(f_msg(syminfo.tickerid, "exit_sl", "buy", entry, na, na, na, nowTs), alert.freq_once_per_bar_close)
+        strategy.close_all()
+    else if caseNo == 17
+        // Duplicate reverse_short: same JSON, same timestamp.
+        if lastReverseMsg != ""
+            alert(lastReverseMsg, alert.freq_once_per_bar_close)
+    else if caseNo == 18
+        // Unknown ticker: an informational alert without a card.
+        alert(f_msg(unknownTicker, "entry_long", "buy", entry, longSl, longTp, na, nowTs), alert.freq_once_per_bar_close)
+    else if caseNo == 19
+        // Entry without a stop: the trade is doubtful, the bot rejects it whole.
+        alert(f_msg(syminfo.tickerid, "entry_long", "buy", entry, na, longTp, na, nowTs), alert.freq_once_per_bar_close)
+
+// ==========================================================
+// VISUALISATION
+// ==========================================================
+plot(entry, title="Entry reference", color=color.new(color.blue, 70), style=plot.style_circles)
+plot(float(caseNo), title="Case number", display=display.data_window)

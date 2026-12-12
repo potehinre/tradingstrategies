@@ -1,0 +1,111 @@
+//@version=6
+// BOT-TF: 30m — интервал, на котором работает стратегия (список: strategies/timeframes.md)
+strategy("VWAP Trend Strategy", overlay=true, default_qty_type=strategy.percent_of_equity, default_qty_value=100)
+
+// === Параметры ===
+slopeBars = input.int(8, "Баров для расчёта наклона VWAP", minval=1)
+slopeThreshold = input.float(3.9, "Порог наклона VWAP", step=0.01)
+pullbackBars = input.int(4, "Баров для определения коррекции", minval=1)
+pullbackPct = input.float(0.5, "Допуск коррекции к VWAP (%)", step=0.1)
+atrLength = input.int(14, "Длина ATR для трейлинг стопа")
+atrMultiplier = input.float(2.5, "Множитель ATR для трейлинг стопа", step=0.1)
+
+// === Bot alerts ===
+webhookSecret = input.string("", "Webhook secret", group="Bot Alerts", tooltip="Секрет из .env бота. Без него алерты будут отклонены.")
+sendAlerts = input.bool(true, "Send events to the bot", group="Bot Alerts")
+
+f_json_num(float value) =>
+    na(value) ? "null" : str.tostring(value)
+
+f_bot_event(string eventName, string side, float price, float sl, float tp, float trail) =>
+    '{"secret":"' + webhookSecret + '","ticker":"' + syminfo.tickerid + '","strategy":"gold_vwap_trend","event":"' + eventName + '","action":"' + side + '","tf":"' + timeframe.period + '","tv_price":' + f_json_num(price) + ',"close":' + f_json_num(close) + ',"sl":' + f_json_num(sl) + ',"tp":' + f_json_num(tp) + ',"trail":' + f_json_num(trail) + ',"timestamp":' + str.tostring(math.floor(timenow / 1000), "#") + '}'
+
+// === Сессионный VWAP ===
+vwapValue = ta.vwap(close, timeframe.change("D"))
+
+// === Определение наклона VWAP ===
+vwapPrev = vwapValue[slopeBars]
+vwapSlope = vwapValue - vwapPrev
+isUptrend = vwapSlope > slopeThreshold
+isDowntrend = vwapSlope < -slopeThreshold
+
+// === Определение коррекции ===
+// Лонг: цена уходила вверх от VWAP, теперь вернулась близко к нему
+highAboveVwap = ta.highest(high, pullbackBars) > vwapValue * (1 + pullbackPct / 100)
+pullbackToVwapLong = close <= vwapValue * (1 + pullbackPct / 100) and close >= vwapValue * (1 - pullbackPct / 100) and highAboveVwap
+
+// Шорт: цена уходила вниз от VWAP, теперь вернулась близко к нему
+lowBelowVwap = ta.lowest(low, pullbackBars) < vwapValue * (1 - pullbackPct / 100)
+pullbackToVwapShort = close >= vwapValue * (1 - pullbackPct / 100) and close <= vwapValue * (1 + pullbackPct / 100) and lowBelowVwap
+
+// === ATR для трейлинг стопа ===
+atrValue = ta.atr(atrLength)
+
+// === Логика входа ===
+longCondition = isUptrend and pullbackToVwapLong
+shortCondition = isDowntrend and pullbackToVwapShort
+
+// === Трейлинг стоп ===
+var float trailingStopLong = na
+var float trailingStopShort = na
+
+if strategy.position_size > 0
+    newStop = close - atrMultiplier * atrValue
+    trailingStopLong := na(trailingStopLong) ? newStop : math.max(trailingStopLong, newStop)
+else
+    trailingStopLong := na
+
+if strategy.position_size < 0
+    newStop = close + atrMultiplier * atrValue
+    trailingStopShort := na(trailingStopShort) ? newStop : math.min(trailingStopShort, newStop)
+else
+    trailingStopShort := na
+
+// === Выход по трейлинг стопу ===
+exitLong = strategy.position_size > 0 and not na(trailingStopLong) and close <= trailingStopLong
+exitShort = strategy.position_size < 0 and not na(trailingStopShort) and close >= trailingStopShort
+
+// === Исполнение ордеров ===
+if longCondition and strategy.position_size == 0
+    strategy.entry("Long", strategy.long)
+    trailingStopLong := close - atrMultiplier * atrValue
+
+if shortCondition and strategy.position_size == 0
+    strategy.entry("Short", strategy.short)
+    trailingStopShort := close + atrMultiplier * atrValue
+
+if exitLong
+    strategy.close("Long", comment="Trailing Stop")
+    trailingStopLong := na
+
+if exitShort
+    strategy.close("Short", comment="Trailing Stop")
+    trailingStopShort := na
+
+// === Bot alerts ===
+bool entryLong = longCondition and strategy.position_size == 0
+bool entryShort = shortCondition and strategy.position_size == 0
+float prevPosition = nz(strategy.position_size[1], 0.0)
+float currentPosition = strategy.position_size
+bool closedLong = currentPosition <= 0 and prevPosition > 0
+bool closedShort = currentPosition >= 0 and prevPosition < 0
+float trailDistance = atrMultiplier * atrValue
+
+if sendAlerts
+    if entryLong
+        alert(f_bot_event("entry_long", "buy", close, trailingStopLong, na, trailDistance), alert.freq_once_per_bar_close)
+    if entryShort
+        alert(f_bot_event("entry_short", "sell", close, trailingStopShort, na, trailDistance), alert.freq_once_per_bar_close)
+    if closedLong or closedShort
+        alert(f_bot_event("exit_trail", closedLong ? "sell" : "buy", close, na, na, na), alert.freq_once_per_bar_close)
+
+// === Визуализация ===
+plot(vwapValue, "VWAP", color=color.blue, linewidth=2)
+plot(strategy.position_size > 0 ? trailingStopLong : na, "Trailing Stop Long", color=color.green, style=plot.style_linebr, linewidth=2)
+plot(strategy.position_size < 0 ? trailingStopShort : na, "Trailing Stop Short", color=color.red, style=plot.style_linebr, linewidth=2)
+
+plotshape(longCondition, "Long Entry", shape.triangleup, location.belowbar, color.green, size=size.small)
+plotshape(shortCondition, "Short Entry", shape.triangledown, location.abovebar, color.red, size=size.small)
+
+// Подсветка тренда VWAP
+bgcolor(isUptrend ? color.new(color.green, 90) : isDowntrend ? color.new(color.red, 90) : na)

@@ -1,0 +1,692 @@
+//@version=6
+// BOT-TF: 15m — интервал, на котором работает стратегия (список: strategies/timeframes.md)
+strategy(
+     "BB Horn Catcher v5.4 Strategy",
+     overlay=true,
+     initial_capital=10000,
+     pyramiding=0,
+     process_orders_on_close=true
+     )
+
+// ==========================================================
+// BOLLINGER BANDS
+// ==========================================================
+grp_bb = "Bollinger Bands"
+bb_len = input.int(20, "BB Period", minval=1, group=grp_bb)
+bb_mult = input.float(2.0, "BB Multiplier", minval=0.1, step=0.1, group=grp_bb)
+
+// ==========================================================
+// EXTREME / MEMORY
+// ==========================================================
+grp_extreme = "Extreme Detection"
+memory_bars = input.int(10, "Extreme memory", minval=1, maxval=15,
+     tooltip="Сколько свечей после касания/выхода к BB искать разворот", group=grp_extreme)
+near_band_pct = input.float(4.0, "Near BB zone %", minval=0.0, maxval=100.0, step=1.0,
+     tooltip="Создаём кандидата, когда цена находится в этой части BB возле внешней полосы", group=grp_extreme)
+
+// ==========================================================
+// WAVE HEIGHT / ANTI-CHOP / ANTI-GUT
+// ==========================================================
+grp_wave = "Wave / Range Filter (Anti-Gut / Anti-Chop)"
+use_wave_filter = input.bool(true, "Require minimum wave height",
+     tooltip="Разворот только если цена ушла от basis на достаточное расстояние (гребень волны)",
+     group=grp_wave)
+wave_mode = input.string("ATR", "Wave measure mode",
+     options=["ATR", "BB Width %", "Pips"],
+     tooltip="ATR — волна в единицах ATR. BB Width % — в % от ширины BB. Pips — в абсолютных пунктах.",
+     group=grp_wave)
+min_wave_atr = input.float(1.6, "Min wave height (ATR)", minval=0.1, step=0.1, group=grp_wave)
+min_wave_bb_pct = input.float(40.0, "Min wave height (% of BB width)", minval=1.0, maxval=100.0, step=1.0, group=grp_wave)
+min_wave_pips = input.float(0.0, "Min wave height (pips, 0=off)", minval=0.0, step=10.0,
+     tooltip="Минимальное расстояние от basis до экстремума в пунктах. 0 — отключено.",
+     group=grp_wave)
+
+// ===== РЕЙНДЖ ФИЛЬТР (основной анти-кишочный) =====
+use_recent_range_filter = input.bool(true, "Recent range filter",
+     tooltip="Диапазон последних N свечей (max high - min low) должен быть больше порога. Главный фильтр против кишки.",
+     group=grp_wave)
+recent_range_len = input.int(10, "Recent range lookback", minval=3, maxval=30,
+     tooltip="За сколько свечей мерить диапазон.",
+     group=grp_wave)
+recent_range_mode = input.string("ATR", "Recent range mode",
+     options=["ATR", "Pips", "Percent"],
+     tooltip="В чём измерять минимальный диапазон последних свечей.",
+     group=grp_wave)
+min_recent_range_atr = input.float(2.6, "Min recent range (ATR)", minval=0.1, step=0.1,
+     tooltip="Диапазон последних N свечей должен быть >= этого значения в ATR.",
+     group=grp_wave)
+min_recent_range_pips = input.float(0.0, "Min recent range (pips, 0=off)", minval=0.0, step=10.0,
+     tooltip="Диапазон последних N свечей в пунктах.",
+     group=grp_wave)
+min_recent_range_pct = input.float(0.3, "Min recent range (% of price, 0=off)", minval=0.0, step=0.05,
+     tooltip="Диапазон последних N свечей в % от цены.",
+     group=grp_wave)
+
+// ===== ADX ФИЛЬТР (анти-пила) =====
+use_adx_filter = input.bool(true, "Anti-chop filter (ADX)",
+     tooltip="Отсеивает пилу/боковик: ADX должен быть выше порога", group=grp_wave)
+adx_len = input.int(14, "ADX Period", minval=1, group=grp_wave)
+adx_threshold = input.float(26.0, "Min ADX", minval=0.0, step=1.0, group=grp_wave)
+
+// ==========================================================
+// REVERSAL
+// ==========================================================
+grp_reversal = "Reversal"
+use_midpoint_filter = input.bool(true, "Require rejection of previous candle",
+     tooltip="Свеча разворота должна закрыться дальше середины предыдущей свечи.", group=grp_reversal)
+reversal_body_atr = input.float(0.10, "Minimum reversal body / ATR", minval=0.0, step=0.05, group=grp_reversal)
+
+// ==========================================================
+// ATR
+// ==========================================================
+grp_atr = "ATR"
+atr_len = input.int(14, "ATR Period", minval=1, group=grp_atr)
+atr = ta.atr(atr_len)
+
+// ==========================================================
+// VOLUME
+// ==========================================================
+grp_volume = "Volume"
+use_volume = input.bool(true, "Use volume filter", group=grp_volume)
+vol_period = input.int(19, "Average volume", minval=1, group=grp_volume)
+vol_mult = input.float(1.2, "Volume multiplier", minval=0.1, step=0.1, group=grp_volume)
+
+// ==========================================================
+// TREND / PUMP PROTECTION
+// ==========================================================
+grp_trend = "Pump Protection"
+use_pump_filter = input.bool(true, "Protect against strong pump/dump", group=grp_trend)
+basis_slope_len = input.int(3, "Basis slope period", minval=1, maxval=10, group=grp_trend)
+
+// ==========================================================
+// MARKET REGIME v5.3 — ER + MULTI-BAR WASHOUT
+// ==========================================================
+grp_regime = "Market Regime v5.3"
+use_regime_filter = input.bool(true, "Enable regime filter (master switch)",
+     tooltip="Главный выключатель. Если false — поведение = v5.2",
+     group=grp_regime)
+
+// --- Efficiency Ratio ---
+use_er = input.bool(true, "Use Efficiency Ratio filter", group=grp_regime)
+er_len = input.int(5, "ER Period", minval=3, maxval=50, group=grp_regime)
+min_er = input.float(0.65, "Min Efficiency Ratio", minval=0.0, maxval=1.0, step=0.05,
+     tooltip="0 = боковик/пила, 1 = идеальное направленное движение.", group=grp_regime)
+
+// --- Multi-Bar Washout / Capitulation ---
+use_washout = input.bool(true, "Use Multi-Bar Washout (capitulation)",
+     tooltip="Ищет последовательность из 2-3 свечей с общим проливом и высоким объемом",
+     group=grp_regime)
+washout_bars = input.int(3, "Washout lookback (bars)", minval=2, maxval=5,
+     tooltip="Сколько свечей назад смотреть для пролива", group=grp_regime)
+washout_min_drop_atr = input.float(2.2, "Min total drop (ATR)", minval=1.0, step=0.1,
+     tooltip="Минимальное суммарное движение за washout_bars свечей в ATR", group=grp_regime)
+washout_vol_mult = input.float(1.4, "Washout: min avg volume / avg volume", minval=1.0, step=0.1,
+     tooltip="Средний объем за washout_bars должен быть >= этого множителя", group=grp_regime)
+washout_require_recovery = input.bool(true, "Washout: require reversal candle",
+     tooltip="Текущая свеча должна быть разворотной (закрытие выше/ниже midpoint)",
+     group=grp_regime)
+
+// --- Washout as independent entry trigger ---
+use_washout_entry = input.bool(true, "Washout as independent entry (bypass BB touch)",
+     tooltip="Разрешить вход по washout даже без касания BB zone",
+     group=grp_regime)
+
+// --- Visual ---
+show_washout = input.bool(true, "Highlight washout candles", group=grp_regime)
+show_er = input.bool(true, "Plot ER in separate pane", group=grp_regime)
+
+// ==========================================================
+// RISK / TRADE MANAGEMENT
+// ==========================================================
+grp_risk = "Risk / Exits"
+risk_pct = input.float(1.0, "Risk per trade, %", minval=0.01, step=0.1, group=grp_risk)
+stop_pips = input.float(700.0, "Stop offset / trail buffer, pips", minval=0.0, step=10.0,
+     tooltip="Один и тот же отступ используется и для начального стопа за входной свечой, и как буфер трейлинга за каждой следующей свечой.", group=grp_risk)
+pip_size_input = input.float(0.0, "Pip size (0 = syminfo.mintick)", minval=0.0, step=0.00001,
+     tooltip="Если 0 — используется минимальный шаг цены.", group=grp_risk)
+max_notional_pct = input.float(90.0, "Max position notional, % of equity", minval=1.0, maxval=1000.0, step=1.0,
+     tooltip="ЗАЩИТА ОТ MARGIN CALL.", group=grp_risk)
+allow_reverse = input.bool(true, "Allow reverse signals", group=grp_risk)
+
+// ==========================================================
+// V5.4 GATES — trend, volatility regime, DI
+// ==========================================================
+grp_v54 = "v5.4 Filters (trend / volatility)"
+use_trend_filter = input.bool(true, "Trend filter",
+     tooltip="Не брать лонг, если цена ниже средней на заданный запас (в ATR). Шорт — зеркально. Убирает входы в падающий рынок.",
+     group=grp_v54)
+trend_len = input.int(96, "Trend length (bars)", minval=8, group=grp_v54)
+trend_buffer_atr = input.float(1.0, "Trend buffer (ATR)", minval=0.0, step=0.25, group=grp_v54)
+use_vol_regime = input.bool(true, "Volatility regime filter",
+     tooltip="Не входить, если ATR ниже доли от среднего ATR за окно: мёртвая волатильность не торгуется.",
+     group=grp_v54)
+vol_regime_len = input.int(96, "Volatility window (bars)", minval=8, group=grp_v54)
+min_atr_ratio = input.float(0.6, "Min ATR / average ATR", minval=0.0, step=0.05, group=grp_v54)
+use_di_filter = input.bool(false, "DI direction filter", group=grp_v54)
+di_spread_min = input.float(0.0, "Min DI spread", minval=0.0, step=1.0, group=grp_v54)
+stop_atr_mult = input.float(0.0, "Stop in ATR (0 = off)", minval=0.0, step=0.5,
+     tooltip="Если > 0, стоп и трейл берут максимум из stop_pips и этого множителя ATR.",
+     group=grp_v54)
+max_streak_losses = input.int(2, "Stop for the day after N losses (0 = off)", minval=0,
+     tooltip="После N убыточных сделок подряд больше не входим до конца дня: защита от разгона в пиле",
+     group=grp_v54)
+max_hold_bars = input.int(120, "Max bars in trade (0 = off)", minval=0,
+     tooltip="Жёсткий тайм-стоп: 96 баров = одни сутки на 15m", group=grp_v54)
+use_adx_rising = input.bool(false, "Require rising ADX", group=grp_v54)
+adx_rising_bars = input.int(2, "ADX rising lookback", minval=1, group=grp_v54)
+knife_bars = input.int(10, "Knife window (bars)", minval=2, group=grp_v54)
+knife_atr = input.float(0.0, "Block falling knife (ATR, 0 = off)", minval=0.0, step=0.5,
+     tooltip="Не покупать, если за окно цена упала на столько ATR (и зеркально для шорта)",
+     group=grp_v54)
+
+// ==========================================================
+// VISUAL
+// ==========================================================
+grp_visual = "Visual"
+show_vwap = input.bool(true, "Show VWAP", group=grp_visual)
+show_candidates = input.bool(false, "Show candidate", group=grp_visual)
+show_debug = input.bool(false, "Show debug info", group=grp_visual)
+
+// ==========================================================
+// BOT ALERTS
+// ==========================================================
+webhookSecret = input.string("", "Webhook secret", group="Bot Alerts", tooltip="Секрет из .env бота. Без него алерты будут отклонены.")
+sendAlerts = input.bool(true, "Send events to the bot", group="Bot Alerts")
+
+f_json_num(float value) =>
+    na(value) ? "null" : str.tostring(value)
+
+f_bot_event(string eventName, string side, float price, float sl, float tp, float trail) =>
+    '{"secret":"' + webhookSecret + '","ticker":"' + syminfo.tickerid + '","strategy":"brent_horn_catcher","event":"' + eventName + '","action":"' + side + '","tf":"' + timeframe.period + '","tv_price":' + f_json_num(price) + ',"close":' + f_json_num(close) + ',"sl":' + f_json_num(sl) + ',"tp":' + f_json_num(tp) + ',"trail":' + f_json_num(trail) + ',"timestamp":' + str.tostring(math.floor(timenow / 1000), "#") + '}'
+
+// ==========================================================
+// BOLLINGER
+// ==========================================================
+basis = ta.sma(close, bb_len)
+dev = ta.stdev(close, bb_len)
+upper = basis + bb_mult * dev
+lower = basis - bb_mult * dev
+
+// ==========================================================
+// VWAP
+// ==========================================================
+vwap = ta.vwap(close)
+
+// ==========================================================
+// ADX
+// ==========================================================
+[plus_di, minus_di, adx_val] = ta.dmi(adx_len, adx_len)
+
+// ==========================================================
+// V5.4 GATES
+// ==========================================================
+trend_anchor = ta.sma(close, trend_len)
+atr_ma = ta.sma(atr, vol_regime_len)
+trend_long_ok = not use_trend_filter or na(trend_anchor) or close >= trend_anchor - trend_buffer_atr * atr
+trend_short_ok = not use_trend_filter or na(trend_anchor) or close <= trend_anchor + trend_buffer_atr * atr
+vol_regime_ok = not use_vol_regime or na(atr_ma) or atr >= min_atr_ratio * atr_ma
+di_long_ok = not use_di_filter or plus_di > minus_di + di_spread_min
+di_short_ok = not use_di_filter or minus_di > plus_di + di_spread_min
+adx_rising_ok = not use_adx_rising or adx_val > nz(adx_val[adx_rising_bars], adx_val)
+knife_long_block = knife_atr > 0 and (ta.highest(high, knife_bars) - close) / atr >= knife_atr
+knife_short_block = knife_atr > 0 and (close - ta.lowest(low, knife_bars)) / atr >= knife_atr
+
+// ==========================================================
+// V5.4 LOSS STREAK GUARD
+// ==========================================================
+var int lossStreak = 0
+var int blockDay = na
+var int blockMonth = na
+
+if strategy.closedtrades > nz(strategy.closedtrades[1])
+    float lastProfit = strategy.closedtrades.profit(strategy.closedtrades - 1)
+    if lastProfit < 0
+        lossStreak += 1
+        if max_streak_losses > 0 and lossStreak >= max_streak_losses
+            blockDay := dayofmonth(time)
+            blockMonth := month(time)
+    else
+        lossStreak := 0
+
+bool dayBlocked = not na(blockDay) and blockDay == dayofmonth(time) and blockMonth == month(time)
+
+// ==========================================================
+// BB ZONES
+// ==========================================================
+bb_width = upper - lower
+upper_zone = upper - bb_width * near_band_pct / 100.0
+lower_zone = lower + bb_width * near_band_pct / 100.0
+
+// ==========================================================
+// EXTREME DETECTION
+// ==========================================================
+upper_touch = high >= upper_zone
+lower_touch = low <= lower_zone
+
+// ==========================================================
+// STATE
+// ==========================================================
+var int state = 0
+var int extreme_bar = na
+var float extreme_high = na
+var float extreme_low = na
+
+// ==========================================================
+// NEW SHORT CANDIDATE
+// ==========================================================
+if upper_touch
+    state := 1
+    extreme_bar := bar_index
+    if na(extreme_high)
+        extreme_high := high
+    else
+        extreme_high := math.max(extreme_high, high)
+    extreme_low := na
+
+// ==========================================================
+// NEW LONG CANDIDATE
+// ==========================================================
+if lower_touch
+    state := -1
+    extreme_bar := bar_index
+    if na(extreme_low)
+        extreme_low := low
+    else
+        extreme_low := math.min(extreme_low, low)
+    extreme_high := na
+
+// ==========================================================
+// AGE
+// ==========================================================
+candidate_age = not na(extreme_bar) ? bar_index - extreme_bar : na
+
+// ==========================================================
+// UPDATE EXTREME WHILE CANDIDATE EXISTS
+// ==========================================================
+if state == 1
+    extreme_high := na(extreme_high) ? high : math.max(extreme_high, high)
+
+if state == -1
+    extreme_low := na(extreme_low) ? low : math.min(extreme_low, low)
+
+// ==========================================================
+// EXPIRE
+// ==========================================================
+if state != 0 and not na(candidate_age) and candidate_age > memory_bars
+    state := 0
+    extreme_bar := na
+    extreme_high := na
+    extreme_low := na
+
+// ==========================================================
+// CANDLE BODY
+// ==========================================================
+body = math.abs(close - open)
+body_atr = atr > 0 ? body / atr : 0.0
+body_ok = body_atr >= reversal_body_atr
+
+// ==========================================================
+// PREVIOUS CANDLE MIDPOINT
+// ==========================================================
+previous_midpoint = not na(high[1]) ? (high[1] + low[1]) / 2.0 : na
+
+// ==========================================================
+// SHORT REVERSAL
+// ==========================================================
+short_basic = close < open and not na(close[1]) and close < close[1]
+short_midpoint_rejection = not na(previous_midpoint) and close < previous_midpoint
+short_reversal = short_basic and body_ok and (not use_midpoint_filter or short_midpoint_rejection)
+
+// ==========================================================
+// LONG REVERSAL
+// ==========================================================
+long_basic = close > open and not na(close[1]) and close > close[1]
+long_midpoint_rejection = not na(previous_midpoint) and close > previous_midpoint
+long_reversal = long_basic and body_ok and (not use_midpoint_filter or long_midpoint_rejection)
+
+// ==========================================================
+// PUMP / DUMP PROTECTION
+// ==========================================================
+basis_slope = basis - basis[basis_slope_len]
+bullish_structure = basis_slope > 0
+bearish_structure = basis_slope < 0
+short_rejection_strength = not na(extreme_high) and close < extreme_high
+long_rejection_strength = not na(extreme_low) and close > extreme_low
+
+// ==========================================================
+// VOLUME
+// ==========================================================
+vol_ma = ta.sma(volume, vol_period)
+volume_ok = not use_volume or volume > vol_ma * vol_mult
+
+// ==========================================================
+// === ФИЛЬТРЫ ===
+// ==========================================================
+// --- Recent Range (основной анти-кишочный) ---
+recent_high = ta.highest(high, recent_range_len)
+recent_low = ta.lowest(low, recent_range_len)
+recent_range = recent_high - recent_low
+recent_range_pct = close != 0 ? recent_range / close * 100.0 : 0.0
+pip = pip_size_input == 0 ? syminfo.mintick : pip_size_input
+recent_range_pips = recent_range / pip
+recent_range_ok_atr = recent_range >= atr * min_recent_range_atr
+recent_range_ok_pips = min_recent_range_pips == 0 or recent_range_pips >= min_recent_range_pips
+recent_range_ok_pct = min_recent_range_pct == 0 or recent_range_pct >= min_recent_range_pct
+
+recent_range_ok = not use_recent_range_filter or (recent_range_mode == "ATR" ? recent_range_ok_atr : recent_range_mode == "Pips" ? recent_range_ok_pips : recent_range_ok_pct)
+
+// --- ADX (анти-пила) ---
+adx_ok = not use_adx_filter or adx_val >= adx_threshold
+
+// --- Гребень волны ---
+wave_height_short = not na(extreme_high) and not na(basis) ? extreme_high - basis : 0.0
+wave_height_long = not na(extreme_low) and not na(basis) ? basis - extreme_low : 0.0
+wave_threshold_atr = atr * min_wave_atr
+wave_threshold_bb = bb_width * min_wave_bb_pct / 100.0
+wave_threshold_pips_val = min_wave_pips * pip
+
+short_wave_ok = not use_wave_filter or (wave_mode == "ATR" ? wave_height_short >= wave_threshold_atr : wave_mode == "BB Width %" ? wave_height_short >= wave_threshold_bb : wave_height_short >= wave_threshold_pips_val)
+
+long_wave_ok = not use_wave_filter or (wave_mode == "ATR" ? wave_height_long >= wave_threshold_atr : wave_mode == "BB Width %" ? wave_height_long >= wave_threshold_bb : wave_height_long >= wave_threshold_pips_val)
+
+// ==========================================================
+// MARKET REGIME v5.3
+// ==========================================================
+// --- Efficiency Ratio (Kaufman) ---
+er_direction = math.abs(close - close[er_len])
+er_volatility = math.sum(math.abs(close - close[1]), er_len)
+er_val = er_volatility > 0 ? er_direction / er_volatility : 0.0
+er_ok = not use_er or er_val >= min_er
+
+// --- Multi-Bar Washout / Capitulation Detection ---
+// Ищем последовательность из N свечей с общим проливом
+
+// Для лонга: пролив вниз (цена упала)
+// Суммарное падение = high[1] - low (за последние washout_bars свечей)
+washout_high = ta.highest(high, washout_bars)
+washout_low = ta.lowest(low, washout_bars)
+washout_range = washout_high - washout_low
+
+// Средний объем за период
+washout_vol_avg = ta.sma(volume, washout_bars)
+washout_vol_ratio = vol_ma > 0 ? washout_vol_avg / vol_ma : 1.0
+
+// Пролив вниз (для лонга): цена упала значительно
+long_drop = washout_high - low
+long_drop_atr = atr > 0 ? long_drop / atr : 0.0
+
+// Пролив вверх (для шорта): цена выросла значительно
+short_rally = high - washout_low
+short_rally_atr = atr > 0 ? short_rally / atr : 0.0
+
+// Условия washout
+long_washout_drop_ok = long_drop_atr >= washout_min_drop_atr
+short_washout_rally_ok = short_rally_atr >= washout_min_drop_atr
+washout_vol_ok = washout_vol_ratio >= washout_vol_mult
+
+// Итоговые флаги multi-bar washout
+is_washout_long = use_washout and long_washout_drop_ok and washout_vol_ok
+is_washout_short = use_washout and short_washout_rally_ok and washout_vol_ok
+
+// Regime OK: либо ER высокий, либо multi-bar washout
+long_regime_ok = er_ok or is_washout_long
+short_regime_ok = er_ok or is_washout_short
+
+long_regime_final = not use_regime_filter or long_regime_ok
+short_regime_final = not use_regime_filter or short_regime_ok
+
+// ==========================================================
+// FINAL SIGNAL — BB-based
+// ==========================================================
+short_signal = state == 1 and not na(candidate_age) and candidate_age > 0 and short_reversal and short_rejection_strength and volume_ok
+
+long_signal = state == -1 and not na(candidate_age) and candidate_age > 0 and long_reversal and long_rejection_strength and volume_ok
+
+short_final = short_signal and (not use_pump_filter or not bullish_structure or short_midpoint_rejection) and recent_range_ok and adx_ok and short_wave_ok and short_regime_final and trend_short_ok and di_short_ok and vol_regime_ok and adx_rising_ok and not knife_short_block
+
+long_final = long_signal and (not use_pump_filter or not bearish_structure or long_midpoint_rejection) and recent_range_ok and adx_ok and long_wave_ok and long_regime_final and trend_long_ok and di_long_ok and vol_regime_ok and adx_rising_ok and not knife_long_block
+
+// ==========================================================
+// WASHOUT INDEPENDENT ENTRY (bypass BB touch requirement)
+// ==========================================================
+// Для washout входа: multi-bar пролив + разворотная свеча
+
+// Wave filter для washout: используем текущее отклонение от basis
+wave_height_short_washout = not na(basis) ? high - basis : 0.0
+wave_height_long_washout = not na(basis) ? basis - low : 0.0
+
+short_wave_ok_washout = not use_wave_filter or (wave_mode == "ATR" ? wave_height_short_washout >= wave_threshold_atr : wave_mode == "BB Width %" ? wave_height_short_washout >= wave_threshold_bb : wave_height_short_washout >= wave_threshold_pips_val)
+
+long_wave_ok_washout = not use_wave_filter or (wave_mode == "ATR" ? wave_height_long_washout >= wave_threshold_atr : wave_mode == "BB Width %" ? wave_height_long_washout >= wave_threshold_bb : wave_height_long_washout >= wave_threshold_pips_val)
+
+// Washout entry: требуется разворотная свеча
+washout_long_entry = use_washout_entry and is_washout_long and long_reversal and volume_ok and recent_range_ok and adx_ok and long_wave_ok_washout and long_regime_final and (not washout_require_recovery or long_midpoint_rejection) and trend_long_ok and di_long_ok and vol_regime_ok and adx_rising_ok and not knife_long_block
+
+washout_short_entry = use_washout_entry and is_washout_short and short_reversal and volume_ok and recent_range_ok and adx_ok and short_wave_ok_washout and short_regime_final and (not washout_require_recovery or short_midpoint_rejection) and trend_short_ok and di_short_ok and vol_regime_ok and adx_rising_ok and not knife_short_block
+
+// ==========================================================
+// COMBINED FINAL SIGNALS
+// ==========================================================
+long_final_combined = long_final or washout_long_entry
+short_final_combined = short_final or washout_short_entry
+
+// ==========================================================
+// RESET STATE AFTER SIGNAL
+// ==========================================================
+if short_final_combined or long_final_combined
+    state := 0
+    extreme_bar := na
+    extreme_high := na
+    extreme_low := na
+
+// ==========================================================
+// RISK CALCULATION
+// ==========================================================
+stop_offset = stop_atr_mult > 0 ? math.max(stop_pips * pip, stop_atr_mult * atr) : stop_pips * pip
+risk_amount = strategy.equity * risk_pct / 100.0
+var int trade_entry_bar = na
+var float trade_stop = na
+
+// ==========================================================
+// ENTRY PERMISSIONS
+// ==========================================================
+long_entry_allowed = long_final_combined and not dayBlocked and (allow_reverse ? strategy.position_size <= 0 : strategy.position_size == 0)
+short_entry_allowed = short_final_combined and not dayBlocked and (allow_reverse ? strategy.position_size >= 0 : strategy.position_size == 0)
+
+// ==========================================================
+// ENTRIES
+// ==========================================================
+if long_entry_allowed
+    stop_price = low - stop_offset
+    stop_dist = math.max(close - stop_price, syminfo.mintick)
+    qty = risk_amount / stop_dist
+    qty_cap = strategy.equity * max_notional_pct / 100.0 / close
+    qty := math.min(qty, qty_cap)
+    if qty > 0
+        strategy.entry("Long", strategy.long, qty=qty, comment="Long")
+        strategy.exit("Stop_Long", from_entry="Long", stop=stop_price, comment="Stop")
+        trade_entry_bar := bar_index
+        trade_stop := stop_price
+else if short_entry_allowed
+    stop_price = high + stop_offset
+    stop_dist = math.max(stop_price - close, syminfo.mintick)
+    qty = risk_amount / stop_dist
+    qty_cap = strategy.equity * max_notional_pct / 100.0 / close
+    qty := math.min(qty, qty_cap)
+    if qty > 0
+        strategy.entry("Short", strategy.short, qty=qty, comment="Short")
+        strategy.exit("Stop_Short", from_entry="Short", stop=stop_price, comment="Stop")
+        trade_entry_bar := bar_index
+        trade_stop := stop_price
+
+// ==========================================================
+// POSITION STATE
+// ==========================================================
+in_long = strategy.position_size > 0
+in_short = strategy.position_size < 0
+bars_in_trade = not na(trade_entry_bar) ? bar_index - trade_entry_bar : na
+
+// ==========================================================
+// TRAILING STOP
+// ==========================================================
+if in_long and not na(bars_in_trade) and bars_in_trade >= 1
+    trade_stop := math.max(trade_stop, low - stop_offset)
+
+if in_short and not na(bars_in_trade) and bars_in_trade >= 1
+    trade_stop := math.min(trade_stop, high + stop_offset)
+
+if in_long
+    strategy.exit("Stop_Long", from_entry="Long", stop=trade_stop, comment="Stop")
+
+if in_short
+    strategy.exit("Stop_Short", from_entry="Short", stop=trade_stop, comment="Stop")
+
+// ==========================================================
+// TIME STOP
+// ==========================================================
+if (in_long or in_short) and not na(bars_in_trade) and max_hold_bars > 0 and bars_in_trade >= max_hold_bars
+    strategy.close_all(comment="Time")
+
+// ==========================================================
+// RESET TRACKING AFTER FLAT
+// ==========================================================
+if strategy.position_size == 0 and not na(trade_entry_bar) and bar_index > trade_entry_bar
+    trade_entry_bar := na
+    trade_stop := na
+
+// ==========================================================
+// BOT ALERTS
+// ==========================================================
+float prevPosition = nz(strategy.position_size[1], 0.0)
+float currentPosition = strategy.position_size
+bool closedLong = currentPosition <= 0 and prevPosition > 0
+bool closedShort = currentPosition >= 0 and prevPosition < 0
+// process_orders_on_close fills the entry at the bar close, so position_size
+// (and its [1] series) lag by one bar: the reverse itself looks like a close
+// on the next bar. Remember the reverse bar and skip that phantom exit.
+var int reverseBar = na
+if long_entry_allowed and strategy.position_size < 0
+    reverseBar := bar_index
+if short_entry_allowed and strategy.position_size > 0
+    reverseBar := bar_index
+bool afterReverse = not na(reverseBar) and reverseBar == bar_index - 1
+// Horn Catcher trails behind each candle's extreme, not behind the best price.
+// A native trailing stop would exit earlier, so the strategy sends exact
+// trail updates and the bot replaces a regular stop.
+bool trailChanged = (in_long or in_short) and not na(trade_stop) and (na(trade_stop[1]) or trade_stop != trade_stop[1])
+
+if sendAlerts
+    if long_entry_allowed
+        if prevPosition < 0
+            alert(f_bot_event("reverse_long", "buy", close, trade_stop, na, na), alert.freq_once_per_bar_close)
+        else
+            alert(f_bot_event("entry_long", "buy", close, trade_stop, na, na), alert.freq_once_per_bar_close)
+    if short_entry_allowed
+        if prevPosition > 0
+            alert(f_bot_event("reverse_short", "sell", close, trade_stop, na, na), alert.freq_once_per_bar_close)
+        else
+            alert(f_bot_event("entry_short", "sell", close, trade_stop, na, na), alert.freq_once_per_bar_close)
+    if trailChanged and not long_entry_allowed and not short_entry_allowed and not closedLong and not closedShort
+        alert(f_bot_event("trail_update", in_long ? "buy" : "sell", close, trade_stop, na, na), alert.freq_once_per_bar_close)
+    if (closedLong or closedShort) and not long_entry_allowed and not short_entry_allowed and not afterReverse
+        // The opposite-candle exit is gone, so every close here is a stop or
+        // the trailing stop.
+        alert(f_bot_event("exit_sl", closedLong ? "sell" : "buy", close, na, na, na), alert.freq_once_per_bar_close)
+
+// ==========================================================
+// BOLLINGER PLOTS
+// ==========================================================
+p_basis = plot(basis, title="BB Basis", color=color.blue, linewidth=2)
+p_upper = plot(upper, title="Upper BB", color=color.red, linewidth=1)
+p_lower = plot(lower, title="Lower BB", color=color.green, linewidth=1)
+fill(p_upper, p_lower, color=color.new(color.gray, 95), title="BB Zone")
+
+// ==========================================================
+// VWAP
+// ==========================================================
+plot(show_vwap ? vwap : na, title="VWAP", color=color.orange, linewidth=2)
+
+// ==========================================================
+// TRAILING STOP LINE
+// ==========================================================
+plot(strategy.position_size != 0 ? trade_stop : na, title="Trade Stop / Trail", color=color.yellow, linewidth=1, style=plot.style_linebr)
+
+// ==========================================================
+// CANDIDATES
+// ==========================================================
+plotshape(show_candidates and state == 1 and candidate_age == 0, title="Short Candidate", style=shape.circle, location=location.abovebar, color=color.orange, size=size.tiny)
+
+plotshape(show_candidates and state == -1 and candidate_age == 0, title="Long Candidate", style=shape.circle, location=location.belowbar, color=color.aqua, size=size.tiny)
+
+// ==========================================================
+// SIGNALS
+// ==========================================================
+plotshape(long_final, title="LONG (BB)", style=shape.triangleup, location=location.belowbar, color=color.lime, size=size.normal, text="L")
+plotshape(short_final, title="SHORT (BB)", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.normal, text="S")
+
+plotshape(washout_long_entry and not long_final, title="LONG (Washout)", style=shape.triangleup, location=location.belowbar, color=color.new(color.aqua, 0), size=size.normal, text="WL")
+plotshape(washout_short_entry and not short_final, title="SHORT (Washout)", style=shape.triangledown, location=location.abovebar, color=color.new(color.orange, 0), size=size.normal, text="WS")
+
+// ==========================================================
+// WASHOUT HIGHLIGHT
+// ==========================================================
+plotshape(show_washout and is_washout_long, title="Washout Long", style=shape.diamond, location=location.belowbar, color=color.new(color.aqua, 30), size=size.tiny, text="W")
+plotshape(show_washout and is_washout_short, title="Washout Short", style=shape.diamond, location=location.abovebar, color=color.new(color.orange, 30), size=size.tiny, text="W")
+
+// ==========================================================
+// BAR COLOR
+// ==========================================================
+barcolor(long_final_combined ? color.lime : short_final_combined ? color.red : na)
+
+// ==========================================================
+// ER PLOT (separate pane)
+// ==========================================================
+plot(show_er ? er_val : na, title="Efficiency Ratio", color=color.new(color.purple, 0), linewidth=2)
+hline(show_er ? min_er : na, title="ER threshold", color=color.purple, linestyle=hline.style_dotted)
+
+// ==========================================================
+// DEBUG INFO
+// ==========================================================
+if show_debug
+    var table dbg = table.new(position.top_right, 2, 16, bgcolor=color.new(color.black, 80))
+    table.cell(dbg, 0, 0, "Recent Range", text_color=color.white)
+    table.cell(dbg, 1, 0, str.tostring(recent_range_pips, "#.#") + " pips", text_color=color.white)
+    table.cell(dbg, 0, 1, "ADX", text_color=color.white)
+    table.cell(dbg, 1, 1, str.tostring(adx_val, "#.#"), text_color=color.white)
+    table.cell(dbg, 0, 2, "Wave Short", text_color=color.white)
+    table.cell(dbg, 1, 2, str.tostring(wave_height_short, "#.###"), text_color=color.white)
+    table.cell(dbg, 0, 3, "Wave Long", text_color=color.white)
+    table.cell(dbg, 1, 3, str.tostring(wave_height_long, "#.###"), text_color=color.white)
+    table.cell(dbg, 0, 4, "Range OK", text_color=color.white)
+    table.cell(dbg, 1, 4, recent_range_ok ? "YES" : "NO", text_color=recent_range_ok ? color.green : color.red)
+    table.cell(dbg, 0, 5, "ADX OK", text_color=color.white)
+    table.cell(dbg, 1, 5, adx_ok ? "YES" : "NO", text_color=adx_ok ? color.green : color.red)
+    table.cell(dbg, 0, 6, "— REGIME —", text_color=color.yellow)
+    table.cell(dbg, 1, 6, use_regime_filter ? "ON" : "OFF", text_color=use_regime_filter ? color.green : color.gray)
+    table.cell(dbg, 0, 7, "ER value", text_color=color.white)
+    table.cell(dbg, 1, 7, str.tostring(er_val, "#.##"), text_color=er_val >= min_er ? color.green : color.red)
+    table.cell(dbg, 0, 8, "ER OK L/S", text_color=color.white)
+    table.cell(dbg, 1, 8, (er_ok ? "L" : "-") + " / " + (er_ok ? "S" : "-"), text_color=er_ok ? color.green : color.red)
+    table.cell(dbg, 0, 9, "Washout L/S", text_color=color.white)
+    table.cell(dbg, 1, 9, (is_washout_long ? "L" : "-") + " / " + (is_washout_short ? "S" : "-"), text_color=is_washout_long or is_washout_short ? color.green : color.red)
+    table.cell(dbg, 0, 10, "Regime OK L/S", text_color=color.white)
+    table.cell(dbg, 1, 10, (long_regime_final ? "L" : "-") + " / " + (short_regime_final ? "S" : "-"), text_color=long_regime_final or short_regime_final ? color.green : color.red)
+    table.cell(dbg, 0, 11, "Long Drop ATR", text_color=color.white)
+    table.cell(dbg, 1, 11, str.tostring(long_drop_atr, "#.##") + " ATR", text_color=long_washout_drop_ok ? color.green : color.white)
+    table.cell(dbg, 0, 12, "Short Rally ATR", text_color=color.white)
+    table.cell(dbg, 1, 12, str.tostring(short_rally_atr, "#.##") + " ATR", text_color=short_washout_rally_ok ? color.green : color.white)
+    table.cell(dbg, 0, 13, "Washout Vol Ratio", text_color=color.white)
+    table.cell(dbg, 1, 13, str.tostring(washout_vol_ratio, "#.##") + "x", text_color=washout_vol_ok ? color.green : color.white)
+    table.cell(dbg, 0, 14, "Washout Entry L/S", text_color=color.white)
+    table.cell(dbg, 1, 14, (washout_long_entry ? "WL" : "-") + " / " + (washout_short_entry ? "WS" : "-"), text_color=washout_long_entry or washout_short_entry ? color.green : color.red)
+    table.cell(dbg, 0, 15, "Final Combined L/S", text_color=color.white)
+    table.cell(dbg, 1, 15, (long_final_combined ? "L" : "-") + " / " + (short_final_combined ? "S" : "-"), text_color=long_final_combined or short_final_combined ? color.green : color.red)
+
+// ==========================================================
+// ALERTS
+// ==========================================================
+alertcondition(long_final, title="BB Long Reversal", message="BB Horn Catcher Strategy LONG")
+alertcondition(short_final, title="BB Short Reversal", message="BB Horn Catcher Strategy SHORT")
+alertcondition(washout_long_entry, title="Washout Long Entry", message="Multi-Bar Washout Capitulation LONG Entry")
+alertcondition(washout_short_entry, title="Washout Short Entry", message="Multi-Bar Washout Capitulation SHORT Entry")
+alertcondition(long_final_combined or short_final_combined, title="BB Reversal Combined", message="BB Horn Catcher Strategy REVERSAL")
