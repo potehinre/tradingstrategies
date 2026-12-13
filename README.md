@@ -62,7 +62,22 @@ MOEX — 98 сделок, +28.1%, PF 2.16, DD 3.9%.
 
 Параметры и результаты: `presets/README.md`. Rust id: `silv_sweep_trend_v2`; исходная — `silv_sweep_trend`.
 
-## Gold / Brent mined presets
+## Presets (Studio favorites)
 
-Намайненные результаты и пресеты: `presets/gold/` (Gold VWAP EMA HTF) и
-`presets/brent/` (Brent Horn Catcher). Индекс и серебро — `presets/README.md`.
+Пресеты = только избранное Studio (`tradingbot/backtest/ui/static/favorites.json`).
+Консолидированный список: `presets/favorites.json` (Brent HC, Gold VWAP HTF smooth,
+Silver Sweep; всё на Rust-движке). Серебро с метриками — `presets/silver_sweep_v*.json`.
+Gold «full best» не включаем.
+
+## Rust (`rust/`)
+
+`rust/strategy-brent/` — Rust-порт стратегий (`brent_hc_v2`, `silv_sweep_trend`,
+`silv_sweep_trend_v2`, `gold_vwap_ema_htf`) на открытом движке
+`tradingbot/backtest/rust/crates` (`Cargo.toml` ссылается на соседний checkout
+`tradingbot`). Сборка:
+
+```sh
+cargo build --release --manifest-path rust/strategy-brent/Cargo.toml
+```
+
+Бинарь `optimize` (режимы `simple` / `walk_forward` / `single`, Studio `--json`).
