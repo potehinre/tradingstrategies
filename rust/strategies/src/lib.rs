@@ -16,6 +16,7 @@ mod state;
 
 pub use params::{Params, RangeMode, WaveMode};
 pub use strategies::{
-    gold_param_specs, param_specs, silver_param_specs, silver_v2_param_specs, BrentFactory,
-    GoldFactory, SilverFactory, SilverV2Factory,
+    gold_param_specs, param_specs, silver_fvg_param_specs, silver_param_specs,
+    silver_v2_param_specs, BrentFactory, GoldFactory, SilverFactory, SilverFvgFactory,
+    SilverV2Factory,
 };

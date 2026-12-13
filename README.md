@@ -72,7 +72,7 @@ Gold «full best» не включаем.
 ## Rust (`rust/`)
 
 `rust/strategies/` — библиотека Rust-портов стратегий (`brent_hc_v2`,
-`gold_vwap_ema_htf`, `silv_sweep_trend`, `silv_sweep_trend_v2`). Реализаций
+`gold_vwap_ema_htf`, `silv_sweep_trend`, `silv_sweep_trend_v2`, `silv_fvg_trend`). Реализаций
 бинаря здесь нет: CLI `optimize` — хост в `tradingbot/rust_proto/optimizer`,
 который подключает этот крейт path-зависимостью. Движок
 (`strategy-core` / `strategy-optimizer`) — в `tradingbot/backtest/rust/crates`.

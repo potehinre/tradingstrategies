@@ -231,3 +231,38 @@ STRATEGIES.append(
         rust_only=True,
     )
 )
+
+_SILVER_FVG_PARAMS = (
+    ParamSpec("threshold_pct", "FVG порог, %", "float", 0.05, 0.0, 5.0, 0.05),
+    ParamSpec("auto_threshold", "Авто-порог FVG", "bool", False),
+    ParamSpec("req_stream", "Требовать пролив", "bool", True),
+    ParamSpec("stream_bars", "Свечей в проливе", "int", 2, 2, 10, 1),
+    ParamSpec("stream_min_atr", "Мин. пролив (ATR)", "float", 1.0, 1.0, 10.0, 0.5),
+    ParamSpec("req_volume", "Повышенный объём", "bool", True),
+    ParamSpec("volume_mult", "Объём > N × SMA", "float", 1.3, 1.0, 10.0, 0.1),
+    ParamSpec("use_trend_filter", "Фильтр тренда (EMA)", "bool", True),
+    ParamSpec("trend_ema_len", "EMA тренда", "int", 200, 50, 500, 10),
+    ParamSpec("ema_slope_bars", "Баров для наклона EMA", "int", 5, 2, 20, 1),
+    ParamSpec("ema_slope_min", "Мин. наклон EMA, %", "float", 0.1, 0.0, 5.0, 0.1),
+    ParamSpec("min_bars_after_fvg", "Мин. баров до ретеста", "int", 2, 1, 20, 1),
+    ParamSpec("max_age_bars", "Макс. возраст FVG", "int", 60, 5, 300, 5),
+    ParamSpec("one_trade_per_fvg", "Одна сделка на FVG", "bool", True),
+    ParamSpec("confirm_mode", "Подтверждение (0/1/2)", "int", 1, 0, 2, 1),
+    ParamSpec("sl_buffer_atr", "Буфер стопа (ATR)", "float", 0.5, 0.0, 10.0, 0.5),
+    ParamSpec("tp_rr", "Тейк-профит (R:R)", "float", 3.0, 0.0, 20.0, 0.5),
+    ParamSpec("use_trailing", "Трейлинг стоп", "bool", True),
+    ParamSpec("trail_atr_mult", "Трейл от экстремума (ATR)", "float", 2.0, 0.5, 20.0, 0.5),
+    ParamSpec("trail_start_r", "Активация трейла (R)", "float", 1.0, 0.5, 10.0, 0.5),
+    ParamSpec("atr_len", "ATR период", "int", 14, 2, 100, 1),
+    ParamSpec("vol_period", "Объём SMA период", "int", 20, 2, 100, 1),
+)
+
+STRATEGIES.append(
+    StrategySpec(
+        id="silv_fvg_trend",
+        label="Silver FVG Trend Continuation",
+        cls=SilverRustOnly,
+        params=_SILVER_FVG_PARAMS,
+        rust_only=True,
+    )
+)
