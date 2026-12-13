@@ -1,0 +1,93 @@
+{
+  "id": "silver-sweep-v2-a",
+  "name": "Silver Sweep Trend v2 A — max net (DD 5.6%)",
+  "strategy": "silv_sweep_trend_v2",
+  "engine": "rust",
+  "dataset": "csv:pine_bars_tvc_silver.csv",
+  "period": {
+    "from": "2025-04-04",
+    "to": "2026-12-12",
+    "oos_from": "2026-10-16",
+    "oos_to": "2026-12-12"
+  },
+  "risk": {
+    "qty": 1000,
+    "initial_cash": 100000.0,
+    "commission_pct": 0.05
+  },
+  "metrics": {
+    "full": {
+      "net": 106365.24027097004,
+      "net_pct": 1.0636524027097003,
+      "trades": 136,
+      "win_rate": 0.5073529411764706,
+      "profit_factor": 2.4460550579095535,
+      "sharpe": 2.3819381221681346,
+      "max_drawdown": 11270.114776009985,
+      "max_drawdown_pct": 0.056444827854566754,
+      "fees": 7626.807597608323,
+      "avg_trade": 782.0973549336032,
+      "worst": -4501.94462305099,
+      "exposure": 0.4695
+    },
+    "smooth": {
+      "r2": 0.8927853565383748,
+      "positive": 0.5340909090909091,
+      "worst": -6677.556073050995,
+      "weeks": 88
+    },
+    "oos": {
+      "net": 9707.087211633885,
+      "net_pct": 0.09707087211633886,
+      "trades": 11,
+      "win_rate": 0.6363636363636364,
+      "profit_factor": 4.609162846620029,
+      "sharpe": 3.626586643245721,
+      "max_drawdown": 3477.3816189025383,
+      "max_drawdown_pct": 0.03088799044164626,
+      "fees": 519.4863773686778,
+      "avg_trade": 882.4624737848986,
+      "worst": -1235.1611500000006,
+      "exposure": 0.37751855779427357
+    },
+    "oos_smooth": {
+      "r2": 0.7826530995334879,
+      "positive": 0.7142857142857143,
+      "worst": -863.3354689025408,
+      "weeks": 7
+    },
+    "recent_sep_dec": 8533.0
+  },
+  "params": {
+    "adx_length": 10.0,
+    "adx_trend_enter": 16.0,
+    "adx_trend_exit": 16.0,
+    "allow_reverse": true,
+    "atr_length": 30.0,
+    "breakeven_trigger_r": 3.0,
+    "cooldown_bars": 12.0,
+    "ema_length": 150.0,
+    "max_hold_bars": 36.0,
+    "max_hold_min_mfe_r": 2.0,
+    "max_sweep_atr": 1.5,
+    "min_atr_pct": 0.002,
+    "min_di_spread": 0.0,
+    "min_sweep_atr": 0.1,
+    "obv_sma_length": 30.0,
+    "pivot_left": 14.0,
+    "pivot_right": 1.0,
+    "range_sl_atr_mult": 2.0,
+    "range_tp_atr_mult": 3.0,
+    "range_trail_atr_mult": 2.0,
+    "range_trail_start_atr": 1.5,
+    "trend_adx_rising": false,
+    "trend_sl_atr_mult": 4.0,
+    "trend_tp_rr": 4.0,
+    "trend_trail_atr_mult": 1.0,
+    "trend_trail_start_r": 4.0,
+    "use_ema_filter": true,
+    "use_range_mode": true,
+    "use_sweep_confirm": true,
+    "use_trend_mode": true
+  }
+}

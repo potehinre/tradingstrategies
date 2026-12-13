@@ -1,0 +1,58 @@
+{
+  "id": "silver-sweep-v1",
+  "name": "Silver Sweep Trend v1 — original",
+  "strategy": "silv_sweep_trend",
+  "engine": "rust",
+  "dataset": "csv:pine_bars_tvc_silver.csv",
+  "period": {
+    "from": "2025-04-04",
+    "to": "2026-12-12",
+    "oos_from": "2026-10-16",
+    "oos_to": "2026-12-12"
+  },
+  "risk": {
+    "qty": 1000,
+    "initial_cash": 100000.0,
+    "commission_pct": 0.05
+  },
+  "metrics": {
+    "full": {
+      "net": 96519.0,
+      "trades": 230,
+      "max_drawdown_pct": 0.1133,
+      "profit_factor": 1.88,
+      "sharpe": 2.41,
+      "fees": 13085.0
+    },
+    "smooth": {
+      "r2": 0.928,
+      "positive": 0.6,
+      "worst": -6787.0,
+      "weeks": 88
+    },
+    "oos": {
+      "net": -852.0,
+      "trades": 22,
+      "max_drawdown_pct": 0.07
+    },
+    "recent_sep_dec": -1220.0
+  },
+  "params": {
+    "adx_length": 14,
+    "adx_threshold": 19.0,
+    "obv_sma_length": 74,
+    "use_ema_filter": false,
+    "ema_length": 50,
+    "atr_length": 14,
+    "use_trend_mode": true,
+    "trend_sl_atr_mult": 2.0,
+    "trend_tp_rr": 4.5,
+    "use_range_mode": true,
+    "pivot_left": 14,
+    "pivot_right": 3,
+    "use_sweep_confirm": true,
+    "range_sl_atr_mult": 1.5,
+    "range_tp_atr_mult": 4.0,
+    "range_trail_atr_mult": 4.0
+  }
+}

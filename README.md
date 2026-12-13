@@ -52,3 +52,12 @@
 
 Результаты при риске 1%: TV — 56 сделок, +31.8%, PF 2.58, DD 5.4%;
 MOEX — 98 сделок, +28.1%, PF 2.16, DD 3.9%.
+
+## Silver Sweep Trend v2 (Rust + Pine)
+
+| файл | что это |
+|---|---|
+| `pine/silv_sweep_trend_v2_a.pine` | v2 A: max net, DD 5.6% |
+| `pine/silv_sweep_trend_v2_b.pine` | v2 B: smooth, DD 5.6% |
+
+Параметры и результаты: `presets/README.md`. Rust id: `silv_sweep_trend_v2`; исходная — `silv_sweep_trend`.

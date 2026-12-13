@@ -1,0 +1,265 @@
+//@version=6
+// BOT-TF: 1h — separate rewritten strategy; the original silv_sweep_trend is untouched.
+strategy("Silver Sweep Trend v2 A", overlay=true, initial_capital=100000,
+     default_qty_type=strategy.fixed, default_qty_value=1000,
+     commission_type=strategy.commission.percent, commission_value=0.05,
+     pyramiding=0, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+
+// ==================== 1. INPUTS ====================
+
+adxLen = input.int(10, "ADX Length", minval=1, group="1. Regime")
+adxEnter = input.float(16.0, "ADX Trend Enter", step=0.5, group="1. Regime")
+adxExit = input.float(16.0, "ADX Trend Exit", step=0.5, group="1. Regime")
+
+obvSmaLen = input.int(30, "OBV SMA Length", minval=1, group="2. Trend Mode")
+useEmaFilter = input.bool(true, "Enable EMA Filter", group="2. Trend Mode")
+emaLen = input.int(150, "EMA Length", minval=1, group="2. Trend Mode")
+atrLen = input.int(30, "ATR Length", minval=1, group="2. Trend Mode")
+trendSlAtrMult = input.float(4.0, "Trend Stop Loss (ATR)", step=0.1, group="2. Trend Mode")
+trendTpRR = input.float(4.0, "Trend Take Profit (R/R)", step=0.1, group="2. Trend Mode")
+trendAdxRising = input.bool(false, "Require ADX Rising", group="2. Trend Mode")
+minDiSpread = input.float(0.0, "Min DI Spread", step=0.5, group="2. Trend Mode")
+
+useTrendMode = input.bool(true, "Enable Trend Mode", group="3. Modes")
+useRangeMode = input.bool(true, "Enable Range Mode", group="3. Modes")
+
+pivotLeft = input.int(14, "Pivot Left Bars", minval=1, group="4. Range Mode")
+pivotRight = input.int(1, "Pivot Right Bars", minval=1, group="4. Range Mode")
+useSweepConfirm = input.bool(true, "Wait for Bullish/Bearish Close", group="4. Range Mode")
+minSweepAtr = input.float(0.1, "Min Sweep Distance (ATR)", step=0.05, group="4. Range Mode")
+maxSweepAtr = input.float(1.5, "Max Sweep Distance (ATR, 0 = off)", step=0.1, group="4. Range Mode")
+rangeSlAtrMult = input.float(2.0, "Range Stop Loss (ATR)", step=0.05, group="4. Range Mode")
+rangeTpAtrMult = input.float(3.0, "Range Take Profit (ATR, 0 = off)", step=0.1, group="4. Range Mode")
+rangeTrailStartAtr = input.float(1.5, "Range Trail Start (ATR)", step=0.1, group="4. Range Mode")
+rangeTrailAtrMult = input.float(2.0, "Range Trail Distance (ATR)", step=0.1, group="4. Range Mode")
+
+breakevenTriggerR = input.float(3.0, "Breakeven Trigger (R, 0 = off)", step=0.1, group="5. Exits")
+trendTrailStartR = input.float(4.0, "Trend Trail Start (R, 0 = off)", step=0.1, group="5. Exits")
+trendTrailAtrMult = input.float(1.0, "Trend Trail Distance (ATR)", step=0.1, group="5. Exits")
+maxHoldBars = input.int(36, "Max Hold Bars (0 = off)", minval=0, group="5. Exits")
+maxHoldMinMfeR = input.float(2.0, "Time Stop only if MFE < (R)", step=0.1, group="5. Exits")
+cooldownBars = input.int(12, "Cooldown after loss/reversal (bars)", minval=0, group="5. Exits")
+
+minAtrPct = input.float(0.002, "Min ATR / price (0 = off)", step=0.0005, group="6. Filters")
+allowReverse = input.bool(true, "Allow reversal entries", group="6. Filters")
+
+// ==================== 2. INDICATORS ====================
+
+atr = ta.atr(atrLen)
+[diPlus, diMinus, adx] = ta.dmi(adxLen, adxLen)
+obv = ta.obv
+obvSma = ta.sma(obv, obvSmaLen)
+ema = ta.ema(close, emaLen)
+
+// ADX hysteresis: mode changes only beyond enter/exit levels.
+var bool trendRegime = false
+if not na(adx)
+    if adx >= adxEnter
+        trendRegime := true
+    else if adx <= adxExit
+        trendRegime := false
+
+// ==================== 3. PIVOTS AND SWEEPS ====================
+
+ph = ta.pivothigh(pivotLeft, pivotRight)
+pl = ta.pivotlow(pivotLeft, pivotRight)
+
+var float phTop = na
+var float plBtm = na
+var bool phSwept = false
+var bool plSwept = false
+
+if not na(ph)
+    phTop := high[pivotRight]
+    phSwept := false
+if not na(pl)
+    plBtm := low[pivotRight]
+    plSwept := false
+
+longSweep = not na(plBtm) and low < plBtm and close > plBtm and
+     (not useSweepConfirm or close > open)
+shortSweep = not na(phTop) and high > phTop and close < phTop and
+     (not useSweepConfirm or close < open)
+
+longSweepOk = not na(plBtm) and not na(atr) and
+     (close - plBtm) >= minSweepAtr * atr and
+     (maxSweepAtr <= 0 or (close - plBtm) <= maxSweepAtr * atr)
+shortSweepOk = not na(phTop) and not na(atr) and
+     (phTop - close) >= minSweepAtr * atr and
+     (maxSweepAtr <= 0 or (phTop - close) <= maxSweepAtr * atr)
+
+// ==================== 4. ENTRY CONDITIONS ====================
+
+adxRising = not trendAdxRising or (not na(adx[1]) and adx > adx[1])
+diSpreadOk = not na(diPlus) and not na(diMinus) and
+     math.abs(diPlus - diMinus) >= minDiSpread
+emaOkLong = not useEmaFilter or (not na(ema) and close > ema)
+emaOkShort = not useEmaFilter or (not na(ema) and close < ema)
+atrOk = not na(atr) and (minAtrPct <= 0 or atr / close >= minAtrPct)
+
+trendLong = useTrendMode and trendRegime and ta.crossover(diPlus, diMinus) and
+     obv > obvSma and emaOkLong and adxRising and diSpreadOk and atrOk
+trendShort = useTrendMode and trendRegime and ta.crossunder(diPlus, diMinus) and
+     obv < obvSma and emaOkShort and adxRising and diSpreadOk and atrOk
+
+isRange = not na(adx) and not trendRegime
+rangeLong = useRangeMode and isRange and longSweep and longSweepOk and
+     strategy.position_size <= 0 and not plSwept and atrOk
+rangeShort = useRangeMode and isRange and shortSweep and shortSweepOk and
+     strategy.position_size >= 0 and not phSwept and atrOk
+
+// ==================== 5. COOLDOWN ====================
+
+var int prevClosed = 0
+var int cooldownUntil = 0
+
+if strategy.closedtrades > prevClosed
+    for i = prevClosed to strategy.closedtrades - 1
+        if strategy.closedtrades.profit(i) <= 0
+            cooldownUntil := bar_index + cooldownBars
+    prevClosed := strategy.closedtrades
+
+cooling = bar_index < cooldownUntil
+
+// ==================== 6. POSITION STATE ====================
+
+var float lastPosition = 0.0
+var int entryKind = 0          // 1 = trend, 2 = range
+var float entryAtr = na
+var float initialRisk = na
+var float stopPrice = na
+var float limitPrice = na
+var float bestHigh = na
+var float bestLow = na
+var int entryBar = na
+
+var int pendingKind = 0
+var float pendingStop = na
+var float pendingLimit = na
+var string entryId = ""
+var string pendingId = ""
+
+justOpened = strategy.position_size != lastPosition and strategy.position_size != 0
+side = math.sign(strategy.position_size)
+
+if justOpened and lastPosition != 0 and side != math.sign(lastPosition)
+    cooldownUntil := bar_index + cooldownBars
+
+// ==================== 7. MANAGE EXITS ====================
+
+if strategy.position_size != 0
+    if justOpened
+        entryKind := pendingKind == 1 ? 1 : 2
+        entryId := pendingId
+        entryAtr := nz(atr)
+        stopPrice := entryKind == 1 ? pendingStop :
+             strategy.position_avg_price - side * rangeSlAtrMult * entryAtr
+        limitPrice := entryKind == 1 ? pendingLimit :
+             (rangeTpAtrMult > 0 ? strategy.position_avg_price + side * rangeTpAtrMult * entryAtr : na)
+        initialRisk := math.abs(strategy.position_avg_price - stopPrice)
+        bestHigh := strategy.position_avg_price
+        bestLow := strategy.position_avg_price
+        entryBar := bar_index
+
+    if side > 0
+        bestHigh := math.max(nz(bestHigh, strategy.position_avg_price), high)
+    else
+        bestLow := math.min(nz(bestLow, strategy.position_avg_price), low)
+
+    mfeDist = side > 0 ? bestHigh - strategy.position_avg_price :
+         strategy.position_avg_price - bestLow
+
+    if breakevenTriggerR > 0 and not na(initialRisk) and initialRisk > 0 and
+         mfeDist >= breakevenTriggerR * initialRisk
+        if na(stopPrice)
+            stopPrice := strategy.position_avg_price
+        else
+            stopPrice := side > 0 ? math.max(stopPrice, strategy.position_avg_price) :
+                 math.min(stopPrice, strategy.position_avg_price)
+
+    trailStart = entryKind == 1 ? trendTrailStartR * initialRisk :
+         rangeTrailStartAtr * entryAtr
+    trailDist = entryKind == 1 ? trendTrailAtrMult * entryAtr :
+         rangeTrailAtrMult * entryAtr
+
+    if trailStart > 0 and trailDist > 0 and mfeDist >= trailStart
+        candidate = side > 0 ? bestHigh - trailDist : bestLow + trailDist
+        if na(stopPrice)
+            stopPrice := candidate
+        else
+            stopPrice := side > 0 ? math.max(stopPrice, candidate) :
+                 math.min(stopPrice, candidate)
+
+    timeStop = maxHoldBars > 0 and not na(entryBar) and
+         bar_index - entryBar >= maxHoldBars and not na(initialRisk) and
+         initialRisk > 0 and mfeDist < maxHoldMinMfeR * initialRisk
+
+    if timeStop
+        strategy.close_all(comment="Time stop")
+    else if not na(stopPrice) or not na(limitPrice)
+        if entryId == "Trend Long"
+            strategy.exit("Exit", "Trend Long", stop=stopPrice, limit=limitPrice)
+        else if entryId == "Trend Short"
+            strategy.exit("Exit", "Trend Short", stop=stopPrice, limit=limitPrice)
+        else if entryId == "Range Long"
+            strategy.exit("Exit", "Range Long", stop=stopPrice, limit=limitPrice)
+        else if entryId == "Range Short"
+            strategy.exit("Exit", "Range Short", stop=stopPrice, limit=limitPrice)
+
+// ==================== 8. ENTRIES ====================
+
+if trendLong and not cooling
+    if strategy.position_size < 0 and allowReverse
+        strategy.entry("Trend Long", strategy.long)
+        pendingKind := 1
+        pendingId := "Trend Long"
+        pendingStop := close - trendSlAtrMult * atr
+        pendingLimit := close + trendTpRR * (trendSlAtrMult * atr)
+    else if strategy.position_size == 0
+        strategy.entry("Trend Long", strategy.long)
+        pendingKind := 1
+        pendingId := "Trend Long"
+        pendingStop := close - trendSlAtrMult * atr
+        pendingLimit := close + trendTpRR * (trendSlAtrMult * atr)
+    else if strategy.position_size > 0
+        entryKind := 1
+        stopPrice := close - trendSlAtrMult * atr
+        limitPrice := close + trendTpRR * (trendSlAtrMult * atr)
+
+if trendShort and not cooling
+    if strategy.position_size > 0 and allowReverse
+        strategy.entry("Trend Short", strategy.short)
+        pendingKind := 1
+        pendingId := "Trend Short"
+        pendingStop := close + trendSlAtrMult * atr
+        pendingLimit := close - trendTpRR * (trendSlAtrMult * atr)
+    else if strategy.position_size == 0
+        strategy.entry("Trend Short", strategy.short)
+        pendingKind := 1
+        pendingId := "Trend Short"
+        pendingStop := close + trendSlAtrMult * atr
+        pendingLimit := close - trendTpRR * (trendSlAtrMult * atr)
+    else if strategy.position_size < 0
+        entryKind := 1
+        stopPrice := close + trendSlAtrMult * atr
+        limitPrice := close - trendTpRR * (trendSlAtrMult * atr)
+
+if rangeLong and not cooling
+    if strategy.position_size == 0 or (strategy.position_size < 0 and allowReverse)
+        strategy.entry("Range Long", strategy.long)
+        plSwept := true
+        pendingKind := 2
+        pendingId := "Range Long"
+        pendingStop := na
+        pendingLimit := na
+
+if rangeShort and not cooling
+    if strategy.position_size == 0 or (strategy.position_size > 0 and allowReverse)
+        strategy.entry("Range Short", strategy.short)
+        phSwept := true
+        pendingKind := 2
+        pendingId := "Range Short"
+        pendingStop := na
+        pendingLimit := na
+
+lastPosition := strategy.position_size
