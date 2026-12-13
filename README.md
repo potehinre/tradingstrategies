@@ -61,3 +61,8 @@ MOEX — 98 сделок, +28.1%, PF 2.16, DD 3.9%.
 | `pine/silv_sweep_trend_v2_b.pine` | v2 B: smooth, DD 5.6% |
 
 Параметры и результаты: `presets/README.md`. Rust id: `silv_sweep_trend_v2`; исходная — `silv_sweep_trend`.
+
+## Gold / Brent mined presets
+
+Намайненные результаты и пресеты: `presets/gold/` (Gold VWAP EMA HTF) и
+`presets/brent/` (Brent Horn Catcher). Индекс и серебро — `presets/README.md`.

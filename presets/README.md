@@ -1,3 +1,11 @@
+# Presets — проиндексированные результаты оптимизатора
+
+- Серебро (`silver_sweep_*`, этот каталог) — Silver Sweep Trend v1/v2, см. ниже.
+- `gold/` — Gold VWAP EMA HTF: см. `gold/README.md`.
+- `brent/` — Brent Horn Catcher: см. `brent/README.md`.
+
+---
+
 # Silver Sweep Trend v2 — пресеты
 
 Pine-версии: `../pine/silv_sweep_trend_v2_a.pine`, `../pine/silv_sweep_trend_v2_b.pine`.
