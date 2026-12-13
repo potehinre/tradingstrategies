@@ -36,7 +36,7 @@ atrMultiplier = input.float(2.25, "Множитель ATR для трейлин�
 // Bot alerts
 webhookSecret = input.string("", "Webhook secret", group="5. Bot Alerts", tooltip="Секрет из .env бота. Без него алерты будут отклонены.")
 sendAlerts    = input.bool(true, "Send events to the bot", group="5. Bot Alerts")
-dumpTrades    = input.bool(false, "Dump trades to Logs", group="5. Bot Alerts")
+dumpTrades    = input.bool(true, "Dump trades to Logs", group="5. Bot Alerts")
 
 //=============================================================================
 // SESSION VWAP AND LOCAL TREND
