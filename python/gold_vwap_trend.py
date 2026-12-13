@@ -8,7 +8,7 @@ would enter with a ``na`` stop, which is not tradeable).
 
 from __future__ import annotations
 
-from backtest.strategies.vwap_base import VwapPullbackStrategy
+from vwap_base import VwapPullbackStrategy
 
 
 class GoldVwapTrend(VwapPullbackStrategy):

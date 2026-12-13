@@ -92,6 +92,8 @@ class BrentHornCatcherV2:
         knife_bars: int = 10,
         knife_atr: float = 0.0,
         max_hold_bars: int = 0,
+        allow_longs: bool = True,
+        allow_shorts: bool = True,
     ) -> None:
         """Store the Pine inputs; defaults match the live alert."""
         self.bb_len = bb_len
@@ -153,6 +155,8 @@ class BrentHornCatcherV2:
         self.knife_bars = knife_bars
         self.knife_atr = knife_atr
         self.max_hold_bars = max_hold_bars
+        self.allow_longs = allow_longs
+        self.allow_shorts = allow_shorts
 
         self._closes: list[float] = []
         self._highs: list[float] = []
@@ -281,6 +285,10 @@ class BrentHornCatcherV2:
             entry is not None
             and ctx.position != 0
             and (entry[0] == ctx.position or not self.allow_reverse)
+        ):
+            entry = None
+        if entry is not None and (
+            (entry[0] > 0 and not self.allow_longs) or (entry[0] < 0 and not self.allow_shorts)
         ):
             entry = None
         if entry is not None:
@@ -632,3 +640,4 @@ class BrentHornCatcherV2:
         self.pending_stop = None
         self.signal_index = None
         self.entry_index = None
+        self._tp = None

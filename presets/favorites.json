@@ -45,7 +45,11 @@
         "trend_slope_bars": 0,
         "knife_bars": 10,
         "knife_atr": 0.0
-      }
+      },
+      "qty": 1,
+      "initialCash": 10000.0,
+      "commissionPct": 0.0,
+      "slippageTicks": 0
     },
     {
       "id": "brent-hc-robust-simple",
@@ -92,7 +96,11 @@
         "trend_slope_bars": 0,
         "knife_bars": 10,
         "knife_atr": 0.0
-      }
+      },
+      "qty": 1,
+      "initialCash": 10000.0,
+      "commissionPct": 0.0,
+      "slippageTicks": 0
     },
     {
       "id": "pine-hc-best",
@@ -139,7 +147,11 @@
         "trend_slope_bars": 0,
         "knife_bars": 10,
         "knife_atr": 0.0
-      }
+      },
+      "qty": 1,
+      "initialCash": 10000.0,
+      "commissionPct": 0.0,
+      "slippageTicks": 0
     },
     {
       "id": "pine-hc-opt-800-36h",
@@ -187,7 +199,11 @@
         "washout_bars": 3,
         "washout_min_drop_atr": 2.2,
         "washout_vol_mult": 1.4
-      }
+      },
+      "qty": 1,
+      "initialCash": 10000.0,
+      "commissionPct": 0.0,
+      "slippageTicks": 0
     },
     {
       "id": "gold-vwap-htf-smooth-linear",
@@ -212,7 +228,11 @@
         "er_length": 15,
         "min_er": 0.3
       },
-      "engine": "rust"
+      "engine": "rust",
+      "qty": 25,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
     },
     {
       "id": "gold-vwap-htf-smooth-balanced",
@@ -237,7 +257,11 @@
         "er_length": 10,
         "min_er": 0.35
       },
-      "engine": "rust"
+      "engine": "rust",
+      "qty": 25,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
     },
     {
       "id": "gold-vwap-htf-smooth-net",
@@ -262,7 +286,11 @@
         "er_length": 10,
         "min_er": 0.3
       },
-      "engine": "rust"
+      "engine": "rust",
+      "qty": 25,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
     },
     {
       "id": "silver-sweep-v2-a",
@@ -302,7 +330,11 @@
         "use_range_mode": true,
         "use_sweep_confirm": true,
         "use_trend_mode": true
-      }
+      },
+      "qty": 1000,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
     },
     {
       "id": "silver-sweep-v2-b",
@@ -342,7 +374,11 @@
         "use_range_mode": true,
         "use_sweep_confirm": true,
         "use_trend_mode": true
-      }
+      },
+      "qty": 1000,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
     },
     {
       "id": "silver-sweep-v1",
@@ -368,7 +404,11 @@
         "range_sl_atr_mult": 1.5,
         "range_tp_atr_mult": 4.0,
         "range_trail_atr_mult": 4.0
-      }
+      },
+      "qty": 1000,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
     }
   ]
 }

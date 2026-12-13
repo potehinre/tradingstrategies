@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from backtest.strategies.brent_hc_washout import BrentHornCatcher
-from backtest.strategies.brent_hc_washout_v2 import BrentHornCatcherV2
-from backtest.strategies.gold_vwap_ema_htf import GoldVwapEmaHtf
-from backtest.strategies.gold_vwap_trend import GoldVwapTrend
+from brent_hc_washout import BrentHornCatcher
+from brent_hc_washout_v2 import BrentHornCatcherV2
+from gold_vwap_ema_htf import GoldVwapEmaHtf
+from gold_vwap_trend import GoldVwapTrend
 from backtest.strategy import ParamSpec, StrategySpec
 
 _VWAP_PARAMS = (
@@ -128,5 +128,106 @@ STRATEGIES.append(
             ParamSpec("knife_bars", "Окно ножа, баров", "int", 10, 2, 96, 1),
             ParamSpec("knife_atr", "Блок ножа (ATR, 0 = off)", "float", 0.0, 0.0, 10.0, 0.5),
         ),
+    )
+)
+
+
+class SilverRustOnly:
+    """Placeholder for Rust-only silver strategies."""
+
+    name = "silver_rust_only"
+
+    def __init__(self, *_args: object, **kwargs: object) -> None:
+        """Accept engine parameters; the Python engine is not supported."""
+        self.params = dict(kwargs)
+
+    def prepare(self, _bars: object) -> None:
+        """Raise; these silver strategies run only in the Rust engine."""
+        raise RuntimeError("эта серебряная стратегия доступна только в Rust-движке")
+
+    def on_bar(self, _ctx: object, _bar: object) -> None:
+        """Raise; these silver strategies run only in the Rust engine."""
+        raise RuntimeError("эта серебряная стратегия доступна только в Rust-движке")
+
+    def plot(self) -> dict[str, list[float | None]]:
+        """Return no extra series."""
+        return {}
+
+
+_SILVER_V2_PARAMS = (
+    ParamSpec("adx_length", "ADX период", "int", 14, 1, 200, 1),
+    ParamSpec("adx_trend_enter", "ADX вход в тренд", "float", 21.0, 0.0, 100.0, 0.5),
+    ParamSpec("adx_trend_exit", "ADX выход из тренда", "float", 17.0, 0.0, 100.0, 0.5),
+    ParamSpec("obv_sma_length", "OBV SMA период", "int", 74, 1, 400, 1),
+    ParamSpec("use_ema_filter", "Фильтр EMA", "bool", False),
+    ParamSpec("ema_length", "EMA период", "int", 50, 1, 400, 1),
+    ParamSpec("atr_length", "ATR период", "int", 14, 1, 200, 1),
+    ParamSpec("use_trend_mode", "Трендовый режим", "bool", True),
+    ParamSpec("trend_sl_atr_mult", "Trend SL (ATR)", "float", 2.0, 0.1, 20.0, 0.1),
+    ParamSpec("trend_tp_rr", "Trend TP (R/R)", "float", 4.5, 0.1, 30.0, 0.1),
+    ParamSpec("trend_adx_rising", "Требовать рост ADX", "bool", False),
+    ParamSpec("min_di_spread", "Мин. разрыв DI", "float", 0.0, 0.0, 50.0, 0.5),
+    ParamSpec("use_range_mode", "Боковой режим", "bool", True),
+    ParamSpec("pivot_left", "Pivot Left", "int", 14, 1, 200, 1),
+    ParamSpec("pivot_right", "Pivot Right", "int", 3, 1, 100, 1),
+    ParamSpec("use_sweep_confirm", "Подтверждение свипа", "bool", True),
+    ParamSpec("min_sweep_atr", "Мин. дистанция свипа (ATR)", "float", 0.0, 0.0, 20.0, 0.1),
+    ParamSpec(
+        "max_sweep_atr", "Макс. дистанция свипа (ATR, 0 = off)", "float", 0.0, 0.0, 20.0, 0.1
+    ),
+    ParamSpec("range_sl_atr_mult", "Range SL (ATR)", "float", 1.5, 0.1, 20.0, 0.1),
+    ParamSpec("range_tp_atr_mult", "Range TP (ATR, 0 = off)", "float", 4.0, 0.0, 30.0, 0.1),
+    ParamSpec("range_trail_start_atr", "Range trail start (ATR)", "float", 0.0, 0.0, 30.0, 0.1),
+    ParamSpec("range_trail_atr_mult", "Range trail (ATR)", "float", 0.0, 0.0, 30.0, 0.1),
+    ParamSpec(
+        "breakeven_trigger_r", "Breakeven trigger (R, 0 = off)", "float", 0.0, 0.0, 10.0, 0.1
+    ),
+    ParamSpec(
+        "trend_trail_start_r", "Trend trail start (R, 0 = off)", "float", 0.0, 0.0, 10.0, 0.1
+    ),
+    ParamSpec("trend_trail_atr_mult", "Trend trail (ATR)", "float", 0.0, 0.0, 30.0, 0.1),
+    ParamSpec("max_hold_bars", "Макс. удержание, баров (0 = off)", "int", 0, 0, 1000, 1),
+    ParamSpec("max_hold_min_mfe_r", "Time stop только при MFE < (R)", "float", 1.0, 0.0, 10.0, 0.1),
+    ParamSpec("cooldown_bars", "Пауза после убытка/разворота", "int", 0, 0, 200, 1),
+    ParamSpec("min_atr_pct", "Мин. ATR / цена", "float", 0.0, 0.0, 0.05, 0.0005),
+    ParamSpec("allow_reverse", "Разрешить разворот", "bool", True),
+)
+
+_SILVER_V1_PARAMS = (
+    ParamSpec("adx_length", "ADX период", "int", 14, 1, 200, 1),
+    ParamSpec("adx_threshold", "ADX порог", "float", 19.0, 0.0, 100.0, 0.5),
+    ParamSpec("obv_sma_length", "OBV SMA период", "int", 74, 1, 400, 1),
+    ParamSpec("use_ema_filter", "Фильтр EMA", "bool", False),
+    ParamSpec("ema_length", "EMA период", "int", 50, 1, 400, 1),
+    ParamSpec("atr_length", "ATR период", "int", 14, 1, 200, 1),
+    ParamSpec("use_trend_mode", "Трендовый режим", "bool", True),
+    ParamSpec("trend_sl_atr_mult", "Trend SL (ATR)", "float", 2.0, 0.1, 20.0, 0.1),
+    ParamSpec("trend_tp_rr", "Trend TP (R/R)", "float", 4.5, 0.1, 30.0, 0.1),
+    ParamSpec("use_range_mode", "Боковой режим", "bool", True),
+    ParamSpec("pivot_left", "Pivot Left", "int", 14, 1, 200, 1),
+    ParamSpec("pivot_right", "Pivot Right", "int", 3, 1, 100, 1),
+    ParamSpec("use_sweep_confirm", "Подтверждение свипа", "bool", True),
+    ParamSpec("range_sl_atr_mult", "Range SL (ATR)", "float", 1.5, 0.1, 20.0, 0.1),
+    ParamSpec("range_tp_atr_mult", "Range TP (ATR)", "float", 4.0, 0.0, 30.0, 0.1),
+    ParamSpec("range_trail_atr_mult", "Range trail (ATR)", "float", 4.0, 0.0, 30.0, 0.1),
+)
+
+STRATEGIES.append(
+    StrategySpec(
+        id="silv_sweep_trend",
+        label="Silver Sweep Trend (original)",
+        cls=SilverRustOnly,
+        params=_SILVER_V1_PARAMS,
+        rust_only=True,
+    )
+)
+
+STRATEGIES.append(
+    StrategySpec(
+        id="silv_sweep_trend_v2",
+        label="Silver Sweep Trend v2",
+        cls=SilverRustOnly,
+        params=_SILVER_V2_PARAMS,
+        rust_only=True,
     )
 )

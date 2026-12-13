@@ -1,0 +1,28 @@
+{
+  "brent_hc_v2": {
+    "tv": {
+      "stop_pips": 700.0,
+      "stop_atr_mult": 0.0,
+      "max_hold_bars": 120,
+      "washout_bars": 3,
+      "min_er": 0.5,
+      "adx_threshold": 22.0,
+      "min_recent_range_atr": 2.6,
+      "memory_bars": 10,
+      "near_band_pct": 4.0,
+      "max_streak_losses": 2
+    },
+    "moex": {
+      "stop_pips": 900.0,
+      "stop_atr_mult": 5.0,
+      "max_hold_bars": 240,
+      "washout_bars": 3,
+      "min_er": 0.5,
+      "adx_threshold": 20.0,
+      "min_recent_range_atr": 2.25,
+      "memory_bars": 8,
+      "near_band_pct": 4.0,
+      "max_streak_losses": 2
+    }
+  }
+}

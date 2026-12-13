@@ -33,7 +33,7 @@
 ## Пресеты Brent (v5.4)
 
 Файл Pine содержит дефолты под фид TradingView; для MOEX значения другие.
-В бэктестере оба набора лежат в `backtest/presets.json` (`--preset tv|moex`).
+Оба набора — в `presets/brent_presets.json`; бэктестер берёт их оттуда (`--preset tv|moex`).
 
 | параметр | TV (дефолт в .pine) | MOEX |
 |---|---|---|

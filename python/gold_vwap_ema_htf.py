@@ -17,7 +17,7 @@ from datetime import tzinfo
 
 from backtest.feed import aggregate, bucket_start
 from backtest.model import Bar
-from backtest.strategies.vwap_base import VwapPullbackStrategy
+from vwap_base import VwapPullbackStrategy
 
 
 def _ema(values: list[float], length: int) -> list[float | None]:
