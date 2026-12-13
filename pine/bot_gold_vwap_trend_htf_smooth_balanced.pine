@@ -36,6 +36,7 @@ atrMultiplier = input.float(2.25, "Множитель ATR для трейлин�
 // Bot alerts
 webhookSecret = input.string("", "Webhook secret", group="5. Bot Alerts", tooltip="Секрет из .env бота. Без него алерты будут отклонены.")
 sendAlerts    = input.bool(true, "Send events to the bot", group="5. Bot Alerts")
+dumpTrades    = input.bool(false, "Dump trades to Logs", group="5. Bot Alerts")
 
 //=============================================================================
 // SESSION VWAP AND LOCAL TREND
@@ -179,3 +180,16 @@ plotshape(shortCondition, "Short Entry", shape.triangledown, location.abovebar, 
 
 // Подсветка тренда VWAP
 bgcolor(isUptrend ? color.new(color.green, 90) : isDowntrend ? color.new(color.red, 90) : na)
+
+// ===== optional: dump closed trades to Pine Logs for parity =====
+var int dumpedTrades = 0
+
+if dumpTrades and barstate.isconfirmed and strategy.closedtrades > dumpedTrades
+    for tradeNo = dumpedTrades to strategy.closedtrades - 1
+        log.info(str.tostring(tradeNo) + "," +
+                 str.format_time(strategy.closedtrades.entry_time(tradeNo), "yyyy-MM-dd HH:mm") + "," +
+                 str.tostring(strategy.closedtrades.entry_price(tradeNo)) + "," +
+                 str.format_time(strategy.closedtrades.exit_time(tradeNo), "yyyy-MM-dd HH:mm") + "," +
+                 str.tostring(strategy.closedtrades.exit_price(tradeNo)) + "," +
+                 str.tostring(strategy.closedtrades.size(tradeNo)))
+    dumpedTrades := strategy.closedtrades
