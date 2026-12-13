@@ -71,13 +71,8 @@ Gold «full best» не включаем.
 
 ## Rust (`rust/`)
 
-`rust/strategies/` — Rust-порт стратегий (`brent_hc_v2`, `silv_sweep_trend`,
-`silv_sweep_trend_v2`, `gold_vwap_ema_htf`) на открытом движке
-`tradingbot/backtest/rust/crates` (`Cargo.toml` ссылается на соседний checkout
-`tradingbot`). Сборка:
-
-```sh
-cargo build --release --manifest-path rust/strategies/Cargo.toml
-```
-
-Бинарь `optimize` (режимы `simple` / `walk_forward` / `single`, Studio `--json`).
+`rust/strategies/` — библиотека Rust-портов стратегий (`brent_hc_v2`,
+`gold_vwap_ema_htf`, `silv_sweep_trend`, `silv_sweep_trend_v2`). Реализаций
+бинаря здесь нет: CLI `optimize` — хост в `tradingbot/rust_proto/optimizer`,
+который подключает этот крейт path-зависимостью. Движок
+(`strategy-core` / `strategy-optimizer`) — в `tradingbot/backtest/rust/crates`.

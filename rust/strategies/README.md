@@ -17,26 +17,26 @@ Rust-порты стратегий для бэктестера `tradingbot`. О�
 Общая часть движка (`params`, `indicators`, `signals`, `state`, `data`) — приватная
 для крейта; каждая стратегия в своём файле начинается с `//!`-описания.
 
-## Сборка и запуск
+## Сборка
+
+Крейт — библиотека стратегий (без бинаря). Хост-бинарь `optimize` живёт в
+`tradingbot/rust_proto/optimizer` и подключает этот крейт path-зависимостью:
 
 ```sh
-cargo build --release --manifest-path rust/strategies/Cargo.toml
+cd tradingbot
+cargo build --release --manifest-path rust_proto/optimizer/Cargo.toml
 ```
 
-Бинарь `optimize`: режимы `simple` / `walk_forward` / `single`, плюс режим `--json`
-для Studio. CSV берётся через `--csv /path/to/dump.csv` (например, дампы из
-`tradingbot/backtest/out`).
-
-```sh
-cargo run --release --bin optimize -- --csv ../tradingbot/backtest/out/moex_bars_brent_15m.csv --workers 8
-```
+Движок (`strategy-core` / `strategy-optimizer`) — открытый код в
+`tradingbot/backtest/rust/crates`; `Cargo.toml` ссылается на него через
+`../../../tradingbot/...` (нужен соседний checkout `tradingbot`).
 
 ## Studio
 
-Studio запускает бинарь в режиме `--json`: запрос на stdin, отчёт на stdout.
-Путь к бинарю задаётся `TVBT_RUST_OPTIMIZER`; по умолчанию Studio ищет
-`rust_proto/strategy-brent/target/release/optimize` внутри `tradingbot`.
-Rust поддерживает `brent_hc_v2`, `gold_vwap_ema_htf`, `silv_sweep_trend`,
+Studio запускает хост-бинарь в режиме `--json`; путь задаётся
+`TVBT_RUST_OPTIMIZER` (по умолчанию
+`rust_proto/optimizer/target/release/optimize` внутри `tradingbot`).
+Поддерживаются `brent_hc_v2`, `gold_vwap_ema_htf`, `silv_sweep_trend`,
 `silv_sweep_trend_v2`.
 
 ## Паритет
