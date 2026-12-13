@@ -293,6 +293,35 @@
       "slippageTicks": 0
     },
     {
+      "id": "gold-vwap-htf-smalldd",
+      "name": "Gold VWAP HTF · SmallDD",
+      "note": "Full 2026-02-09..12-12, offset 2 (fees 0.05%): net +44844, 57 trades, PF 2.15, Sharpe 2.37, DD 5.7%, R² 0.86, +weeks 61%, worst -4458; MC P5 +4991, 97% profitable runs (bootstrap 2000).",
+      "strategy": "gold_vwap_ema_htf",
+      "dataset": "csv:pine_bars_tvc_gold.csv",
+      "vwapOffsetHours": 2,
+      "htfAnchorMinutes": 60,
+      "params": {
+        "slope_bars": 16,
+        "slope_threshold": 4.0,
+        "pullback_bars": 11,
+        "pullback_pct": 0.5,
+        "atr_length": 17,
+        "atr_multiplier": 5.0,
+        "use_htf_filter": true,
+        "htf_minutes": 120,
+        "htf_ema_length": 90,
+        "htf_shift": 1,
+        "use_er_filter": true,
+        "er_length": 10,
+        "min_er": 0.5
+      },
+      "engine": "rust",
+      "qty": 25,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
+    },
+    {
       "id": "silver-sweep-v2-a",
       "name": "Silver Sweep v2 · A — max net (DD 5.6%)",
       "note": "Full 2025-04-04..2026-12-12, fees 0.05%: net +106365, 136 trades, PF 2.45, Sharp 2.38, DD 5.6%, R² 0.89, +weeks 53%; OOS 2026-10-16..12-12: +9707, 11 trades, DD 3.1%; Sep-Dec: +8533. Studio: Run/Compare/Optimize через Rust.",
