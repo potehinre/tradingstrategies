@@ -1,10 +1,11 @@
 //@version=5
 // Preset: Silver FVG Trend Continuation Ultrasearch Best (user favorites).
 // BOT-TF: 30m — интервал, на котором работает стратегия (список: strategies/timeframes.md)
-strategy("BOT — Silver FVG · ultrasearch best 30m", 
-     overlay=true, 
-     default_qty_type=strategy.percent_of_equity, 
-     default_qty_value=100,
+strategy("BOT — Silver FVG · ultrasearch best 30m",
+     overlay=true,
+     initial_capital=100000,
+     default_qty_type=strategy.fixed,
+     default_qty_value=1000,
      commission_type=strategy.commission.percent,
      commission_value=0.05,
      pyramiding=0)
