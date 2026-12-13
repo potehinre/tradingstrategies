@@ -409,6 +409,45 @@
       "initialCash": 100000.0,
       "commissionPct": 0.05,
       "slippageTicks": 0
+    },
+    {
+      "id": "silver-fvg-trend-ultrasearch-best",
+      "name": "Silver FVG Trend Continuation Ultrasearch Best",
+      "category": "favorite",
+      "comment": "Отлично просто офигенно",
+      "strategy": "silv_fvg_trend",
+      "engine": "rust",
+      "dataset": "csv:pine_bars_tvc_silver_30m.csv",
+      "vwapOffsetHours": null,
+      "htfAnchorMinutes": null,
+      "qty": 1000,
+      "initialCash": 100000,
+      "commissionPct": 0.05,
+      "slippageTicks": 0,
+      "params": {
+        "threshold_pct": 0.02,
+        "auto_threshold": false,
+        "req_stream": true,
+        "stream_bars": 2,
+        "stream_min_atr": 1.0,
+        "req_volume": true,
+        "volume_mult": 1.0,
+        "use_trend_filter": true,
+        "trend_ema_len": 200,
+        "ema_slope_bars": 5,
+        "ema_slope_min": 0.1,
+        "min_bars_after_fvg": 1,
+        "max_age_bars": 120,
+        "one_trade_per_fvg": true,
+        "confirm_mode": 0,
+        "sl_buffer_atr": 0.0,
+        "tp_rr": 4.5,
+        "use_trailing": true,
+        "trail_atr_mult": 3.0,
+        "trail_start_r": 1.5,
+        "atr_len": 21,
+        "vol_period": 20
+      }
     }
   ]
 }

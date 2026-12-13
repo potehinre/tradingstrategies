@@ -14,6 +14,9 @@
 | `brent_ma_cross.pine`, `bot_brent_ma_cross.pine` | трендовая кросс-стратегия | 15m, Brent |
 | `gold_vwap_trend.pine`, `gold_vwap_trend_ema_htf.pine`, `bot_gold_vwap_trend.pine` | VWAP-тренд по золоту (с HTF/ER) | 30m, Gold |
 | `silver_*`, `bot_silver_*` | серебро: FVG, sweep, MA momentum, candle probe | 30m, Silver |
+| `bot_gold_vwap_trend_htf_smooth_balanced.pine` | gold HTF+ER с пресетом smooth balanced, алерты бота (id `bot_gold_vwap_trend_htf_smooth_balanced`) | 30m, Gold |
+| `bot_silv_sweep_trend_v2_b.pine` | Silver Sweep v2 B (smooth) + алерты бота (id `bot_silv_sweep_trend_v2`) | 1h, Silver |
+| `bot_silver_fvg_trend_continuation_ultrasearch.pine` | FVG с пресетом ultrasearch best, алерты бота (id `bot_silver_fvg_trend_continuation_ultrasearch`) | 30m, Silver |
 | `smoke_corner_cases.pine` | смоук-тест угловых случаев движка | — |
 
 ## Python (`python/`)
