@@ -1,0 +1,22 @@
+//! Strategy implementations (Rust ports of the Pine/Python strategies).
+//!
+//! Each submodule is one strategy and starts with a short description:
+//!
+//! - [`brent`] — `brent_hc_v2`: Bollinger horns + washout reversal with
+//!   ADX / trend / DI / volatility gates.
+//! - [`gold`] — `gold_vwap_ema_htf`: session VWAP pullback with HTF EMA and
+//!   Kaufman efficiency-ratio filter.
+//! - [`silver`] — `silv_sweep_trend`: ADX regimes (DMI cross) and liquidity
+//!   sweeps of confirmed pivots.
+//! - [`silver_v2`] — `silv_sweep_trend_v2`: same entries, robust exits
+//!   (ADX hysteresis, fixed-by-entry exits, breakeven, range/trend trailing).
+
+pub mod brent;
+pub mod gold;
+pub mod silver;
+pub mod silver_v2;
+
+pub use brent::{param_specs, BrentFactory, BrentV2};
+pub use gold::{gold_param_specs, GoldFactory};
+pub use silver::{silver_param_specs, SilverFactory};
+pub use silver_v2::{silver_v2_param_specs, SilverV2Factory};

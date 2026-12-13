@@ -1,28 +1,18 @@
-//! Private `brent_hc_v2` strategy on top of the open `strategy-core`.
+//! `brent_hc_v2` — Bollinger "horns" + washout reversal with trend/vol gates.
 //!
-//! This crate is the local stand-in for the future private strategies repo: it
-//! owns the strategy id and parameters, while the engine/optimiser stay open.
-
-pub mod data;
-
-mod gold;
-mod indicators;
-mod params;
-mod signals;
-mod silver;
-mod silver_v2;
-mod state;
-
-pub use gold::{gold_param_specs, GoldFactory};
-pub use silver::{silver_param_specs, SilverFactory};
-pub use silver_v2::{silver_v2_param_specs, SilverV2Factory};
+//! Ported from the and washout Pine/Python family (`brent_hc_washout_v2`).
+//! Enters on a reversal after a washout at the Bollinger band, gated by ADX,
+//! trend (EMA slope), DI and volatility-regime filters. Uses an ATR or pip
+//! stop, a fixed / serial time stop, cooldown after losses and optional
+//! reversal on the opposite signal.
 
 use strategy_core::{Bar, Engine, Strategy};
 use strategy_optimizer::{ParamKind, ParamMap, ParamSpec, ParamValue, StrategyFactory};
 
-use indicators::{compute_indicators, Indicators};
-pub use params::{Params, RangeMode, WaveMode};
-use state::StrategyState;
+use crate::indicators::{compute_indicators, Indicators};
+use crate::params::Params;
+use crate::signals;
+use crate::state::StrategyState;
 
 /// `brent_hc_v2`: Bollinger horns + washout reversal with trend/vol gates.
 pub struct BrentV2 {

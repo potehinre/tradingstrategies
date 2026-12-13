@@ -15,7 +15,7 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use strategy_brent::{
+use strategies::{
     data, gold_param_specs, param_specs, silver_param_specs, silver_v2_param_specs, BrentFactory,
     GoldFactory, SilverFactory, SilverV2Factory,
 };

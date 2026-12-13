@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use strategy_brent::{data, gold_param_specs, GoldFactory};
+use strategies::{data, gold_param_specs, GoldFactory};
 use strategy_core::{compute_metrics, Engine, Instrument};
 use strategy_optimizer::{ParamMap, StrategyFactory};
 

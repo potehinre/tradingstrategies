@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use strategy_brent::{data, param_specs, BrentFactory};
+use strategies::{data, param_specs, BrentFactory};
 use strategy_core::Instrument;
 use strategy_optimizer::{run_optimization, OptimizeRequest, ParamMap, ParamValue, RunSettings};
 
