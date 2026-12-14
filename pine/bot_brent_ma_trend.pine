@@ -1,0 +1,377 @@
+//@version=6
+// BOT-TF: 15m — интервал, на котором работает стратегия (список: strategies/timeframes.md)
+strategy("BOT — BRENT MA Trend", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=10)
+
+// ==============================================================================
+// ВХОДНЫЕ ПАРАМЕТРЫ (дефолты = ровный вариант brent_ma_trend из Rust)
+// ==============================================================================
+group_ma = "Скользящие средние"
+maType = input.string("HMA", title="Тип MA", options=["SMA", "EMA", "HMA"], group=group_ma)
+maFastLength = input.int(16, title="Быстрая MA", minval=1, group=group_ma)
+maSlowLength = input.int(34, title="Медленная MA", minval=1, group=group_ma)
+
+group_trend = "Трендовый фильтр"
+useTrendFilter = input.bool(false, title="Фильтр по трендовой MA", group=group_trend)
+maTrendLength = input.int(200, title="Длина трендовой MA", minval=1, group=group_trend)
+
+group_slope = "Фильтр наклона MA"
+useSlopeFilter = input.bool(true, title="Включить фильтр наклона", group=group_slope)
+slopeLookback = input.int(13, title="Окно наклона, баров", minval=1, group=group_slope)
+slopeThreshold = input.float(0.05, title="Минимальный наклон, %", minval=0.0, step=0.01, group=group_slope)
+
+group_adx = "ADX и DI"
+useAdxFilter = input.bool(false, title="Фильтр ADX", group=group_adx)
+adxLength = input.int(7, title="Период ADX/DI", minval=2, group=group_adx)
+adxThreshold = input.float(15.0, title="Мин. ADX", minval=0.0, step=1.0, group=group_adx)
+useDiFilter = input.bool(true, title="Фильтр DI по направлению", group=group_adx)
+minDiSpread = input.float(10.0, title="Мин. разрыв DI", minval=0.0, step=0.5, group=group_adx)
+
+group_er = "Efficiency Ratio"
+useErFilter = input.bool(true, title="Фильтр Efficiency Ratio", group=group_er)
+erLength = input.int(5, title="Окно ER", minval=2, group=group_er)
+minEr = input.float(0.3, title="Минимальный ER", minval=0.0, maxval=1.0, step=0.05, group=group_er)
+
+group_chop = "Choppiness Index"
+useChopFilter = input.bool(true, title="Фильтр CHOP", group=group_chop)
+chopLength = input.int(14, title="Длина CHOP", minval=2, group=group_chop)
+chopThreshold = input.float(45.0, title="Макс. CHOP для входа", minval=0.0, maxval=100.0, step=1.0, group=group_chop)
+
+group_htf = "HTF-фильтр"
+useHtfFilter = input.bool(true, title="Включить HTF-фильтр", group=group_htf)
+htfEmaLength = input.int(300, title="HTF EMA, баров", minval=2, group=group_htf)
+htfSlopeBars = input.int(32, title="HTF наклон, баров", minval=1, group=group_htf)
+htfMinSlope = input.float(0.01, title="HTF мин. наклон, %", minval=0.0, step=0.01, group=group_htf)
+
+group_kishka = "Фильтр Kishka (нормирован в ATR)"
+useKishkaFilter = input.bool(true, title="Включить фильтр Kishka", group=group_kishka)
+kishkaLookback = input.int(60, title="Период оценки (Lookback)", minval=5, maxval=200, group=group_kishka)
+kishkaMinCrosses = input.float(4.0, title="Мин. пересечений EMA", minval=1.0, maxval=20.0, step=1.0, group=group_kishka)
+kishkaMaxRangeAtr = input.float(2.5, title="Макс. диапазон цены (ATR)", minval=0.1, step=0.1, group=group_kishka)
+kishkaMaxDriftAtr = input.float(2.0, title="Макс. дрейф медленной EMA (ATR)", minval=0.05, step=0.05, group=group_kishka)
+kishkaReleaseRangeAtr = input.float(3.0, title="Диапазон пробоя для выхода (ATR)", minval=0.1, step=0.1, group=group_kishka)
+kishkaReleaseDriftAtr = input.float(0.75, title="Требуемый дрейф EMA для выхода (ATR)", minval=0.05, step=0.05, group=group_kishka)
+kishkaReleaseBars = input.int(3, title="Баров подтверждения выхода", minval=1, maxval=20, group=group_kishka)
+
+group_risk = "Риск-менеджмент"
+atrLength = input.int(21, title="Длина ATR", minval=1, group=group_risk)
+slAtrMultiplier = input.float(3.5, title="Стоп (ATR)", minval=0.2, step=0.1, group=group_risk)
+maxStopPct = input.float(2.0, title="Макс. стоп, % цены (0 = off)", minval=0.0, step=0.1, group=group_risk)
+rrRatio = input.float(2.5, title="R:R тейк-профита (0 = off)", minval=0.0, step=0.1, group=group_risk)
+useTrailingStop = input.bool(false, title="ATR трейлинг", group=group_risk)
+trailStartR = input.float(1.0, title="Старт трейла (R)", minval=0.0, step=0.1, group=group_risk)
+trailAtrMultiplier = input.float(3.0, title="Трейл (ATR)", minval=0.2, step=0.1, group=group_risk)
+breakevenTriggerR = input.float(0.0, title="Безубыток при (R, 0 = off)", minval=0.0, step=0.1, group=group_risk)
+maxHoldBars = input.int(0, title="Макс. удержание, баров (0 = off)", minval=0, group=group_risk)
+maxHoldMinMfeR = input.float(1.0, title="Time stop только при MFE < (R)", minval=0.0, step=0.1, group=group_risk)
+cooldownBars = input.int(16, title="Пауза после убытка, баров", minval=0, group=group_risk)
+allowLongs = input.bool(true, title="Разрешить лонги", group=group_risk)
+allowShorts = input.bool(true, title="Разрешить шорты", group=group_risk)
+allowReverse = input.bool(true, title="Разворот на обратном сигнале", group=group_risk)
+
+group_alerts = "Bot alerts"
+webhookSecret = input.string("", title="Webhook secret", group=group_alerts)
+sendAlerts = input.bool(true, title="Отправлять события боту", group=group_alerts)
+
+// ==============================================================================
+// ИНДИКАТОРЫ
+// ==============================================================================
+getMA(src, length) =>
+    switch maType
+        "SMA" => ta.sma(src, length)
+        "EMA" => ta.ema(src, length)
+        "HMA" => ta.hma(src, length)
+
+maFast = getMA(close, maFastLength)
+maSlow = getMA(close, maSlowLength)
+maTrend = getMA(close, maTrendLength)
+
+currentATR = ta.atr(atrLength)
+
+// Наклон трендовой MA
+maTrendPrev = maTrend[slopeLookback]
+slopePercent = not na(maTrend) and not na(maTrendPrev) and maTrendPrev != 0 ? ((maTrend - maTrendPrev) / maTrendPrev) * 100 : na
+
+// ADX / DI
+[diPlus, diMinus, adxValue] = ta.dmi(adxLength, adxLength)
+
+// Efficiency Ratio
+bool erReady = erLength > 0 and not na(close[erLength])
+float erVol = erLength > 0 ? math.sum(math.abs(close - close[1]), erLength) : na
+float erValue = erReady and not na(erVol) and erVol > 0 ? math.abs(close - close[erLength]) / erVol : na
+
+// Choppiness Index
+trValue = ta.tr(true)
+atrSum = ta.sma(trValue, chopLength) * chopLength
+hh = ta.highest(high, chopLength)
+ll = ta.lowest(low, chopLength)
+chopRange = math.max(hh - ll, syminfo.mintick)
+chopValue = not na(atrSum) and not na(chopRange) and chopRange > 0 and atrSum > 0 ? 100 * math.log10(atrSum / chopRange) / math.log10(chopLength) : na
+
+// HTF-фильтр (EMA + наклон в %)
+htfEma = ta.ema(close, htfEmaLength)
+htfEmaPrev = htfEma[htfSlopeBars]
+htfSlope = not na(htfEma) and not na(htfEmaPrev) and htfEmaPrev != 0 ? ((htfEma - htfEmaPrev) / htfEmaPrev) * 100 : na
+
+// Kishka (EMA braid), диапазон и дрейф нормированы в ATR
+emaFastK = ta.ema(close, maFastLength)
+emaSlowK = ta.ema(close, maSlowLength)
+bool crossEvent = not na(emaFastK) and not na(emaSlowK) and not na(emaFastK[1]) and not na(emaSlowK[1]) and (
+     (emaFastK[1] <= emaSlowK[1] and emaFastK > emaSlowK) or
+     (emaFastK[1] >= emaSlowK[1] and emaFastK < emaSlowK))
+crossCount = ta.sma(crossEvent ? 1.0 : 0.0, kishkaLookback) * kishkaLookback
+highestPrice = ta.highest(high, kishkaLookback)
+lowestPrice = ta.lowest(low, kishkaLookback)
+priceRange = highestPrice - lowestPrice
+regNow = ta.linreg(emaSlowK, kishkaLookback, 0)
+regPrev = ta.linreg(emaSlowK, kishkaLookback, 1)
+slowDrift = math.abs(regNow - regPrev) * kishkaLookback
+bool kishkaReady = not na(crossCount) and not na(priceRange) and not na(slowDrift) and not na(currentATR) and currentATR > 0
+float normRange = kishkaReady ? priceRange / currentATR : na
+float normDrift = kishkaReady ? slowDrift / currentATR : na
+bool kishkaCondition = kishkaReady and crossCount >= kishkaMinCrosses and normRange <= kishkaMaxRangeAtr and normDrift <= kishkaMaxDriftAtr
+bool releaseCondition = kishkaReady and normRange >= kishkaReleaseRangeAtr and normDrift >= kishkaReleaseDriftAtr
+
+var bool isKishka = false
+var int exitStreak = 0
+if barstate.isconfirmed and kishkaReady
+    if not isKishka
+        if kishkaCondition
+            isKishka := true
+            exitStreak := 0
+    else
+        if releaseCondition
+            exitStreak += 1
+        else
+            exitStreak := 0
+        if exitStreak >= kishkaReleaseBars
+            isKishka := false
+            exitStreak := 0
+
+noTradeCondition = useKishkaFilter and isKishka
+
+// ==============================================================================
+// КУЛДАУН ПОСЛЕ УБЫТОЧНОЙ СДЕЛКИ
+// ==============================================================================
+var int notedClosed = 0
+var int cooldownUntil = 0
+if barstate.isconfirmed and strategy.closedtrades > notedClosed
+    for tradeNo = notedClosed to strategy.closedtrades - 1
+        if strategy.closedtrades.profit(tradeNo) <= 0
+            cooldownUntil := math.max(cooldownUntil, bar_index + cooldownBars)
+    notedClosed := strategy.closedtrades
+bool cooling = bar_index < cooldownUntil
+
+// ==============================================================================
+// УСЛОВИЯ ВХОДА
+// ==============================================================================
+bool crossUp = not na(maFast) and not na(maSlow) and not na(maFast[1]) and not na(maSlow[1]) and maFast[1] <= maSlow[1] and maFast > maSlow
+bool crossDown = not na(maFast) and not na(maSlow) and not na(maFast[1]) and not na(maSlow[1]) and maFast[1] >= maSlow[1] and maFast < maSlow
+
+baseLongCondition = crossUp and close > math.max(maFast, maSlow)
+baseShortCondition = crossDown and close < math.min(maFast, maSlow)
+
+trendLongCondition = not useTrendFilter or (not na(maTrend) and close > maTrend)
+trendShortCondition = not useTrendFilter or (not na(maTrend) and close < maTrend)
+
+slopeLongCondition = not useSlopeFilter or (not na(slopePercent) and slopePercent > slopeThreshold)
+slopeShortCondition = not useSlopeFilter or (not na(slopePercent) and slopePercent < -slopeThreshold)
+
+adxCondition = not useAdxFilter or (not na(adxValue) and adxValue >= adxThreshold)
+diLongCondition = not useDiFilter or (not na(diPlus) and not na(diMinus) and diPlus > diMinus and diPlus - diMinus >= minDiSpread)
+diShortCondition = not useDiFilter or (not na(diPlus) and not na(diMinus) and diMinus > diPlus and diMinus - diPlus >= minDiSpread)
+
+erCondition = not useErFilter or (not na(erValue) and erValue >= minEr)
+chopCondition = not useChopFilter or (not na(chopValue) and chopValue < chopThreshold)
+
+htfLongCondition = not useHtfFilter or (not na(htfEma) and close > htfEma and not na(htfSlope) and htfSlope >= htfMinSlope)
+htfShortCondition = not useHtfFilter or (not na(htfEma) and close < htfEma and not na(htfSlope) and htfSlope <= -htfMinSlope)
+
+longCondition = allowLongs and baseLongCondition and trendLongCondition and slopeLongCondition and adxCondition and diLongCondition and erCondition and chopCondition and htfLongCondition and not noTradeCondition and not cooling
+shortCondition = allowShorts and baseShortCondition and trendShortCondition and slopeShortCondition and adxCondition and diShortCondition and erCondition and chopCondition and htfShortCondition and not noTradeCondition and not cooling
+
+// ==============================================================================
+// STOP LOSS / TAKE PROFIT / ТРЕЙЛИНГ
+// ==============================================================================
+slDistanceRaw = currentATR * slAtrMultiplier
+slDistance = maxStopPct > 0 ? math.min(slDistanceRaw, close * maxStopPct / 100) : slDistanceRaw
+
+var float longStopLine = na
+var float longTPLine = na
+var float shortStopLine = na
+var float shortTPLine = na
+var float entryRisk = na
+var float trailHigh = na
+var float trailLow = na
+var int entryBar = na
+var float lastPosition = 0.0
+
+// Инициализация/сброс при смене позиции (до трейлинга, чтобы учесть high/low бара входа)
+if strategy.position_size != lastPosition
+    if strategy.position_size != 0
+        entryBar := bar_index
+        trailHigh := strategy.position_avg_price
+        trailLow := strategy.position_avg_price
+        entryRisk := math.abs(strategy.position_avg_price - (strategy.position_size > 0 ? nz(longStopLine, strategy.position_avg_price) : nz(shortStopLine, strategy.position_avg_price)))
+    else
+        entryBar := na
+        entryRisk := na
+        trailHigh := na
+        trailLow := na
+
+bool enteredLong = longCondition and strategy.position_size <= 0
+bool enteredShort = shortCondition and strategy.position_size >= 0
+
+if enteredLong
+    longStopLine := close - slDistance
+    longTPLine := rrRatio > 0 ? close + slDistance * rrRatio : na
+    entryRisk := slDistance
+else if strategy.position_size > 0
+    if not na(longStopLine)
+        trailHigh := na(trailHigh) ? strategy.position_avg_price : math.max(trailHigh, high)
+        mfeLong = trailHigh - strategy.position_avg_price
+        if breakevenTriggerR > 0 and not na(entryRisk) and entryRisk > 0 and mfeLong >= breakevenTriggerR * entryRisk
+            longStopLine := math.max(longStopLine, strategy.position_avg_price)
+        if useTrailingStop and trailAtrMultiplier > 0 and not na(entryRisk) and not na(currentATR) and mfeLong >= trailStartR * entryRisk
+            longStopLine := math.max(longStopLine, trailHigh - currentATR * trailAtrMultiplier)
+
+if enteredShort
+    shortStopLine := close + slDistance
+    shortTPLine := rrRatio > 0 ? close - slDistance * rrRatio : na
+    entryRisk := slDistance
+else if strategy.position_size < 0
+    if not na(shortStopLine)
+        trailLow := na(trailLow) ? strategy.position_avg_price : math.min(trailLow, low)
+        mfeShort = strategy.position_avg_price - trailLow
+        if breakevenTriggerR > 0 and not na(entryRisk) and entryRisk > 0 and mfeShort >= breakevenTriggerR * entryRisk
+            shortStopLine := math.min(shortStopLine, strategy.position_avg_price)
+        if useTrailingStop and trailAtrMultiplier > 0 and not na(entryRisk) and not na(currentATR) and mfeShort >= trailStartR * entryRisk
+            shortStopLine := math.min(shortStopLine, trailLow + currentATR * trailAtrMultiplier)
+
+// Stall time stop
+if maxHoldBars > 0 and strategy.position_size != 0 and not na(entryBar) and bar_index - entryBar >= maxHoldBars and not na(entryRisk) and entryRisk > 0
+    mfeNow = strategy.position_size > 0 ? (nz(trailHigh, strategy.position_avg_price) - strategy.position_avg_price) : (strategy.position_avg_price - nz(trailLow, strategy.position_avg_price))
+    if mfeNow < maxHoldMinMfeR * entryRisk
+        if strategy.position_size > 0
+            strategy.close("Long", comment="Time stop")
+        if strategy.position_size < 0
+            strategy.close("Short", comment="Time stop")
+
+// ==============================================================================
+// ИСПОЛНЕНИЕ
+// ==============================================================================
+if enteredLong
+    if strategy.position_size < 0 and not allowReverse
+        strategy.close("Short", comment="Signal")
+    else
+        strategy.entry("Long", strategy.long)
+
+if strategy.position_size > 0
+    strategy.exit("Exit Long", "Long", stop=longStopLine, limit=longTPLine)
+
+if enteredShort
+    if strategy.position_size > 0 and not allowReverse
+        strategy.close("Long", comment="Signal")
+    else
+        strategy.entry("Short", strategy.short)
+
+if strategy.position_size < 0
+    strategy.exit("Exit Short", "Short", stop=shortStopLine, limit=shortTPLine)
+
+lastPosition := strategy.position_size
+
+// Очистка уровней после закрытия
+bool longClosed = strategy.position_size <= 0 and strategy.position_size[1] > 0
+bool shortClosed = strategy.position_size >= 0 and strategy.position_size[1] < 0
+if longClosed
+    longStopLine := na
+    longTPLine := na
+if shortClosed
+    shortStopLine := na
+    shortTPLine := na
+
+// ==============================================================================
+// BOT ALERTS (точные уровни стратегии)
+// ==============================================================================
+// Контракт алерта: bar1_* — последняя закрытая свеча (по ней вход),
+// bar2_* — предыдущая, время открытия в миллисекундах, atr — ATR на TV.
+f_num(float value) =>
+    na(value) ? "null" : str.tostring(value, format.mintick)
+
+f_bar(string prefix, int openedAt, float o, float h, float l, float c) =>
+    ('"' + prefix + '_time":' + str.tostring(openedAt) +
+     ',"' + prefix + '_open":' + f_num(o) +
+     ',"' + prefix + '_high":' + f_num(h) +
+     ',"' + prefix + '_low":' + f_num(l) +
+     ',"' + prefix + '_close":' + f_num(c))
+
+f_alert(string eventName, string action, float price, float sl, float tp, float atrIn) =>
+    ('{"secret":"' + webhookSecret +
+     '","ticker":"' + syminfo.tickerid +
+     '","strategy":"bot_brent_ma_trend"' +
+     ',"event":"' + eventName +
+     '","action":"' + action +
+     '","tf":"' + timeframe.period +
+     '","tv_price":' + f_num(price) +
+     ',"close":' + f_num(close) +
+     ',"sl":' + f_num(sl) +
+     ',"tp":' + f_num(tp) +
+     ',"trail":null' +
+     ',"atr":' + f_num(atrIn) +
+     ',"timestamp":' + str.tostring(int(math.floor(timenow / 1000))) +
+     ',' + f_bar("bar2", time[1], open[1], high[1], low[1], close[1]) +
+     ',' + f_bar("bar1", time, open, high, low, close) +
+     '}')
+
+bool botReady = sendAlerts and webhookSecret != "" and not na(currentATR) and currentATR > 0
+bool entryLong = longCondition and strategy.position_size == 0
+bool entryShort = shortCondition and strategy.position_size == 0
+bool reverseLong = longCondition and strategy.position_size < 0 and allowReverse
+bool reverseShort = shortCondition and strategy.position_size > 0 and allowReverse
+// Трейлинг включён — стоп подтянулся, бот должен повторить это у брокера.
+bool trailLong = useTrailingStop and strategy.position_size > 0 and not entryLong and not reverseLong and not na(longStopLine) and not na(longStopLine[1]) and longStopLine > longStopLine[1]
+bool trailShort = useTrailingStop and strategy.position_size < 0 and not entryShort and not reverseShort and not na(shortStopLine) and not na(shortStopLine[1]) and shortStopLine < shortStopLine[1]
+
+// Разворот уже отправлен, а position_size[1] ещё показывает старую позицию:
+// закрытие на этом баре — это та же самая сделка, а не выход из новой.
+var string lastEntryEvent = ""
+
+if botReady
+    bool afterReverse = lastEntryEvent == "reverse_long" or lastEntryEvent == "reverse_short"
+    if longClosed or shortClosed
+        if afterReverse
+            lastEntryEvent := ""
+        else
+            lastEntryEvent := ""
+            alert(f_alert("exit_strategy", longClosed ? "sell" : "buy", close, na, na, currentATR), alert.freq_once_per_bar_close)
+    else if entryLong
+        lastEntryEvent := "entry_long"
+        alert(f_alert("entry_long", "buy", close, longStopLine, longTPLine, currentATR), alert.freq_once_per_bar_close)
+    else if entryShort
+        lastEntryEvent := "entry_short"
+        alert(f_alert("entry_short", "sell", close, shortStopLine, shortTPLine, currentATR), alert.freq_once_per_bar_close)
+    else if reverseLong
+        lastEntryEvent := "reverse_long"
+        alert(f_alert("reverse_long", "buy", close, longStopLine, longTPLine, currentATR), alert.freq_once_per_bar_close)
+    else if reverseShort
+        lastEntryEvent := "reverse_short"
+        alert(f_alert("reverse_short", "sell", close, shortStopLine, shortTPLine, currentATR), alert.freq_once_per_bar_close)
+    else if trailLong
+        alert(f_alert("trail_update", "buy", close, longStopLine, na, currentATR), alert.freq_once_per_bar_close)
+    else if trailShort
+        alert(f_alert("trail_update", "sell", close, shortStopLine, na, currentATR), alert.freq_once_per_bar_close)
+
+// ==============================================================================
+// ВИЗУАЛИЗАЦИЯ
+// ==============================================================================
+plot(maFast, color=color.new(color.green, 0), title="Fast MA", linewidth=2)
+plot(maSlow, color=color.new(color.red, 0), title="Slow MA", linewidth=2)
+plot(maTrend, color=color.new(color.blue, 20), title="Trend MA", linewidth=3)
+
+plotshape(longCondition, title="Сигнал на покупку", style=shape.triangleup, location=location.belowbar, color=color.green, size=size.small, text="BUY")
+plotshape(shortCondition, title="Сигнал на продажу", style=shape.triangledown, location=location.abovebar, color=color.red, size=size.small, text="SELL")
+
+plot(longStopLine, color=color.new(color.red, 0), style=plot.style_linebr, linewidth=2, title="Long Stop Loss")
+plot(longTPLine, color=color.new(color.green, 0), style=plot.style_linebr, linewidth=2, title="Long Take Profit")
+plot(shortStopLine, color=color.new(color.red, 0), style=plot.style_linebr, linewidth=2, title="Short Stop Loss")
+plot(shortTPLine, color=color.new(color.green, 0), style=plot.style_linebr, linewidth=2, title="Short Take Profit")
+bgcolor(useKishkaFilter and isKishka ? color.new(color.red, 85) : na, title="Kishka NO TRADE")
