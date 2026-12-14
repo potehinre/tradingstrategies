@@ -391,3 +391,27 @@ STRATEGIES.append(
         rust_only=True,
     )
 )
+
+_BRENT_DONCHIAN_PARAMS = (
+    ParamSpec("entry_length", "Пробой: баров", "int", 96, 5, 1000, 1),
+    ParamSpec("exit_length", "Выход по каналу: баров", "int", 48, 2, 500, 1),
+    ParamSpec("atr_length", "ATR период", "int", 14, 1, 200, 1),
+    ParamSpec("stop_atr", "Нач. стоп (ATR)", "float", 2.0, 0.2, 15.0, 0.1),
+    ParamSpec("trail_atr", "Трейлинг (ATR, 0 = off)", "float", 3.0, 0.0, 20.0, 0.1),
+    ParamSpec("max_stop_pct", "Макс. стоп, % цены (0 = off)", "float", 2.0, 0.0, 10.0, 0.1),
+    ParamSpec("use_exit_channel", "Выход по каналу", "bool", True),
+    ParamSpec("allow_reverse", "Разворот на обратном пробое", "bool", True),
+    ParamSpec("cooldown_bars", "Пауза после убытка, баров", "int", 0, 0, 500, 1),
+    ParamSpec("allow_longs", "Разрешить лонги", "bool", True),
+    ParamSpec("allow_shorts", "Разрешить шорты", "bool", True),
+)
+
+STRATEGIES.append(
+    StrategySpec(
+        id="brent_donchian",
+        label="Brent Donchian Trend (dumb)",
+        cls=BrentMaCrossRustOnly,
+        params=_BRENT_DONCHIAN_PARAMS,
+        rust_only=True,
+    )
+)

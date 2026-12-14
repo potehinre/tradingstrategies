@@ -16,8 +16,8 @@ mod state;
 
 pub use params::{Params, RangeMode, WaveMode};
 pub use strategies::{
-    brent_ma_cross_param_specs, brent_ma_trend_param_specs, gold_param_specs, param_specs,
-    silver_fvg_param_specs, silver_param_specs, silver_v2_param_specs, BrentFactory,
-    BrentMaCrossFactory, BrentMaTrendFactory, GoldFactory, SilverFactory, SilverFvgFactory,
-    SilverV2Factory,
+    brent_donchian_param_specs, brent_ma_cross_param_specs, brent_ma_trend_param_specs,
+    gold_param_specs, param_specs, silver_fvg_param_specs, silver_param_specs,
+    silver_v2_param_specs, BrentDonchianFactory, BrentFactory, BrentMaCrossFactory,
+    BrentMaTrendFactory, GoldFactory, SilverFactory, SilverFvgFactory, SilverV2Factory,
 };
