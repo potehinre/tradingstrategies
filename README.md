@@ -11,7 +11,6 @@
 | `bot_brent_horn_catcher_washout.pine` | копия для бота (алерты + webhook) | 15m, Brent |
 | `brent_horn_catcher_washout_v5.3.pine` | исходная версия (эталон, с ней сверяется порт) | 15m, Brent |
 | `brent_horn_catcher_v4.pine` | архивная версия v4 | 15m, Brent |
-| `brent_ma_cross.pine`, `bot_brent_ma_cross.pine` | трендовая кросс-стратегия | 15m, Brent |
 | `gold_vwap_trend.pine`, `gold_vwap_trend_ema_htf.pine`, `bot_gold_vwap_trend.pine` | VWAP-тренд по золоту (с HTF/ER) | 30m, Gold |
 | `silver_*`, `bot_silver_*` | серебро: FVG, sweep, MA momentum, candle probe | 30m, Silver |
 | `bot_gold_vwap_trend_htf_smooth_balanced.pine` | gold HTF+ER с пресетом smooth balanced, алерты бота (id `bot_gold_vwap_trend_htf_smooth_balanced`) | 30m, Gold |

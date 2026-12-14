@@ -268,10 +268,10 @@ STRATEGIES.append(
 )
 
 
-class BrentMaCrossRustOnly:
-    """Placeholder for the Rust-only Brent MA crossover strategy."""
+class BrentRustOnly:
+    """Placeholder for Rust-only Brent strategies."""
 
-    name = "brent_ma_cross_rust_only"
+    name = "brent_rust_only"
 
     def __init__(self, *_args: object, **kwargs: object) -> None:
         """Accept engine parameters; the Python engine is not supported."""
@@ -288,50 +288,6 @@ class BrentMaCrossRustOnly:
     def plot(self) -> dict[str, list[float | None]]:
         """Return no extra series."""
         return {}
-
-
-_BRENT_MA_CROSS_PARAMS = (
-    ParamSpec("ma_type", "Тип MA (0 SMA, 1 EMA, 2 HMA)", "int", 1, 0, 2, 1),
-    ParamSpec("ma_fast_length", "Быстрая MA", "int", 13, 1, 200, 1),
-    ParamSpec("ma_slow_length", "Медленная MA", "int", 21, 1, 200, 1),
-    ParamSpec("use_trend_filter", "Фильтр тренда (3-я MA)", "bool", True),
-    ParamSpec("ma_trend_length", "Трендовая MA", "int", 40, 1, 400, 1),
-    ParamSpec("use_chop_filter", "Фильтр CHOP", "bool", True),
-    ParamSpec("chop_length", "Длина CHOP", "int", 11, 2, 100, 1),
-    ParamSpec("chop_threshold", "Порог CHOP", "float", 51.0, 0.0, 100.0, 1.0),
-    ParamSpec("use_slope_filter", "Фильтр наклона MA", "bool", False),
-    ParamSpec("slope_lookback", "Окно наклона", "int", 5, 1, 100, 1),
-    ParamSpec("slope_threshold", "Порог наклона, %", "float", 0.05, 0.0, 5.0, 0.01),
-    ParamSpec("atr_length", "ATR период", "int", 3, 1, 100, 1),
-    ParamSpec("sl_atr_multiplier", "Стоп (ATR)", "float", 2.6, 0.1, 20.0, 0.1),
-    ParamSpec("rr_ratio", "R:R тейк-профита", "float", 3.0, 0.0, 20.0, 0.1),
-    ParamSpec("use_trailing_stop", "ATR трейлинг", "bool", False),
-    ParamSpec("trail_atr_multiplier", "Трейл (ATR)", "float", 1.5, 0.1, 20.0, 0.1),
-    ParamSpec("use_kishka_filter", "Фильтр Kishka", "bool", True),
-    ParamSpec("kishka_lookback", "Kishka lookback", "int", 25, 5, 200, 1),
-    ParamSpec("kishka_min_crosses", "Kishka мин. пересечений", "float", 2.0, 1.0, 20.0, 1.0),
-    ParamSpec("kishka_max_range", "Kishka макс. диапазон", "float", 2.8, 0.1, 100.0, 0.1),
-    ParamSpec("kishka_max_drift", "Kishka макс. дрейф", "float", 0.5, 0.05, 50.0, 0.05),
-    ParamSpec("kishka_release_range", "Kishka диапазон выхода", "float", 2.5, 0.1, 100.0, 0.1),
-    ParamSpec("kishka_release_drift", "Kishka дрейф выхода", "float", 0.75, 0.05, 50.0, 0.05),
-    ParamSpec("kishka_release_bars", "Kishka баров выхода", "int", 3, 1, 20, 1),
-    ParamSpec("allow_longs", "Разрешить лонги", "bool", True),
-    ParamSpec("allow_shorts", "Разрешить шорты", "bool", True),
-    ParamSpec("max_hold_bars", "Макс. удержание, баров", "int", 0, 0, 2000, 1),
-    ParamSpec("cooldown_bars", "Пауза после убытка, баров", "int", 0, 0, 200, 1),
-    ParamSpec("breakeven_trigger_r", "Безубыток при (R, 0 = off)", "float", 0.0, 0.0, 10.0, 0.1),
-    ParamSpec("max_stop_pct", "Макс. стоп, % цены (0 = off)", "float", 0.0, 0.0, 10.0, 0.1),
-)
-
-STRATEGIES.append(
-    StrategySpec(
-        id="brent_ma_cross",
-        label="Brent MA Crossover + CHOP + Kishka",
-        cls=BrentMaCrossRustOnly,
-        params=_BRENT_MA_CROSS_PARAMS,
-        rust_only=True,
-    )
-)
 
 
 _BRENT_MA_TREND_PARAMS = (
@@ -386,32 +342,9 @@ STRATEGIES.append(
     StrategySpec(
         id="brent_ma_trend",
         label="Brent MA Trend (ADX/ER/HTF)",
-        cls=BrentMaCrossRustOnly,
+        cls=BrentRustOnly,
         params=_BRENT_MA_TREND_PARAMS,
         rust_only=True,
     )
 )
 
-_BRENT_DONCHIAN_PARAMS = (
-    ParamSpec("entry_length", "Пробой: баров", "int", 96, 5, 1000, 1),
-    ParamSpec("exit_length", "Выход по каналу: баров", "int", 48, 2, 500, 1),
-    ParamSpec("atr_length", "ATR период", "int", 14, 1, 200, 1),
-    ParamSpec("stop_atr", "Нач. стоп (ATR)", "float", 2.0, 0.2, 15.0, 0.1),
-    ParamSpec("trail_atr", "Трейлинг (ATR, 0 = off)", "float", 3.0, 0.0, 20.0, 0.1),
-    ParamSpec("max_stop_pct", "Макс. стоп, % цены (0 = off)", "float", 2.0, 0.0, 10.0, 0.1),
-    ParamSpec("use_exit_channel", "Выход по каналу", "bool", True),
-    ParamSpec("allow_reverse", "Разворот на обратном пробое", "bool", True),
-    ParamSpec("cooldown_bars", "Пауза после убытка, баров", "int", 0, 0, 500, 1),
-    ParamSpec("allow_longs", "Разрешить лонги", "bool", True),
-    ParamSpec("allow_shorts", "Разрешить шорты", "bool", True),
-)
-
-STRATEGIES.append(
-    StrategySpec(
-        id="brent_donchian",
-        label="Brent Donchian Trend (dumb)",
-        cls=BrentMaCrossRustOnly,
-        params=_BRENT_DONCHIAN_PARAMS,
-        rust_only=True,
-    )
-)

@@ -11,10 +11,6 @@ use strategy_core::ta::{dmi, efficiency_ratio, rma, sma, true_ranges};
 use strategy_core::{Bar, Engine, Strategy};
 use strategy_optimizer::{ParamKind, ParamMap, ParamSpec, ParamValue, StrategyFactory};
 
-use crate::strategies::brent_ma_cross::{
-    cross_series, ema, linreg_option, moving_average, rolling_max_option, rolling_min_option,
-};
-
 #[derive(Clone, Copy)]
 struct BrentMaTrendParams {
     ma_type: usize,
@@ -786,4 +782,154 @@ impl Strategy for BrentMaTrend {
 
         self.last_position = engine.position;
     }
+}
+
+fn moving_average(values: &[f64], length: usize, kind: usize) -> Vec<Option<f64>> {
+    match kind {
+        0 => sma(values, length),
+        2 => hma(values, length),
+        _ => ema(values, length),
+    }
+}
+
+fn ema(values: &[f64], length: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; values.len()];
+    if length == 0 || values.len() < length {
+        return out;
+    }
+    let alpha = 2.0 / (length as f64 + 1.0);
+    let seed: f64 = values[..length].iter().sum::<f64>() / length as f64;
+    out[length - 1] = Some(seed);
+    let mut previous = seed;
+    for (index, &value) in values.iter().enumerate().skip(length) {
+        previous = alpha * value + (1.0 - alpha) * previous;
+        out[index] = Some(previous);
+    }
+    out
+}
+
+fn wma_option(values: &[Option<f64>], length: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; values.len()];
+    if length == 0 || values.len() < length {
+        return out;
+    }
+    let denominator = (length * (length + 1)) as f64 / 2.0;
+    for index in (length - 1)..values.len() {
+        let window = &values[index + 1 - length..=index];
+        if window.iter().any(Option::is_none) {
+            continue;
+        }
+        let mut acc = 0.0;
+        for (offset, value) in window.iter().enumerate() {
+            acc += (offset + 1) as f64 * value.expect("wma window checked");
+        }
+        out[index] = Some(acc / denominator);
+    }
+    out
+}
+
+fn hma(values: &[f64], length: usize) -> Vec<Option<f64>> {
+    let source: Vec<Option<f64>> = values.iter().map(|value| Some(*value)).collect();
+    if length < 2 {
+        return wma_option(&source, length.max(1));
+    }
+    let half = (length / 2).max(1);
+    let root = (length as f64).sqrt().floor() as usize;
+    let root = root.max(1);
+    let wma_half = wma_option(&source, half);
+    let wma_full = wma_option(&source, length);
+    let mut combined = vec![None; values.len()];
+    for index in 0..values.len() {
+        if let (Some(fast), Some(slow)) = (wma_half[index], wma_full[index]) {
+            combined[index] = Some(2.0 * fast - slow);
+        }
+    }
+    wma_option(&combined, root)
+}
+
+fn rolling_max_option(values: &[f64], length: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; values.len()];
+    if length == 0 || values.len() < length {
+        return out;
+    }
+    for index in (length - 1)..values.len() {
+        let start = index + 1 - length;
+        let mut best = values[start];
+        for &value in &values[start + 1..=index] {
+            if value > best {
+                best = value;
+            }
+        }
+        out[index] = Some(best);
+    }
+    out
+}
+
+fn rolling_min_option(values: &[f64], length: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; values.len()];
+    if length == 0 || values.len() < length {
+        return out;
+    }
+    for index in (length - 1)..values.len() {
+        let start = index + 1 - length;
+        let mut best = values[start];
+        for &value in &values[start + 1..=index] {
+            if value < best {
+                best = value;
+            }
+        }
+        out[index] = Some(best);
+    }
+    out
+}
+
+/// Pine `ta.linreg(source, length, offset)`: OLS value on the last `length`
+/// bars evaluated `offset` bars back.
+fn linreg_option(values: &[Option<f64>], length: usize, offset: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; values.len()];
+    if length == 0 || offset >= length || values.len() < length {
+        return out;
+    }
+    let x_sum = (length * (length - 1)) as f64 / 2.0;
+    let x_sq_sum = ((length - 1) * length * (2 * length - 1)) as f64 / 6.0;
+    let denominator = length as f64 * x_sq_sum - x_sum * x_sum;
+    for index in (length - 1)..values.len() {
+        let window = &values[index + 1 - length..=index];
+        if window.iter().any(Option::is_none) {
+            continue;
+        }
+        let mut y_sum = 0.0;
+        let mut xy_sum = 0.0;
+        for (x, value) in window.iter().enumerate() {
+            let y = value.expect("linreg window checked");
+            y_sum += y;
+            xy_sum += x as f64 * y;
+        }
+        let slope = if denominator.abs() > 0.0 {
+            (length as f64 * xy_sum - x_sum * y_sum) / denominator
+        } else {
+            0.0
+        };
+        let intercept = (y_sum - slope * x_sum) / length as f64;
+        let position = (length - 1 - offset) as f64;
+        out[index] = Some(intercept + slope * position);
+    }
+    out
+}
+
+fn cross_series(a: &[Option<f64>], b: &[Option<f64>]) -> Vec<f64> {
+    let mut out = vec![0.0; a.len()];
+    for index in 1..a.len() {
+        let (Some(a_now), Some(b_now)) = (a[index], b[index]) else {
+            continue;
+        };
+        let (Some(a_prev), Some(b_prev)) = (a[index - 1], b[index - 1]) else {
+            continue;
+        };
+        let crossed = (a_prev <= b_prev && a_now > b_now) || (a_prev >= b_prev && a_now < b_now);
+        if crossed {
+            out[index] = 1.0;
+        }
+    }
+    out
 }
