@@ -166,7 +166,7 @@ _SILVER_V2_PARAMS = (
     ParamSpec("trend_sl_atr_mult", "Trend SL (ATR)", "float", 2.0, 0.1, 20.0, 0.1),
     ParamSpec("trend_tp_rr", "Trend TP (R/R)", "float", 4.5, 0.1, 30.0, 0.1),
     ParamSpec("trend_adx_rising", "Требовать рост ADX", "bool", False),
-    ParamSpec("min_di_spread", "Мин. разрыв DI", "float", 0.0, 0.0, 50.0, 0.5),
+    ParamSpec("min_di_spread", "Мин. разрыв DI", "float", 10.0, 0.0, 50.0, 0.5),
     ParamSpec("use_range_mode", "Боковой режим", "bool", True),
     ParamSpec("pivot_left", "Pivot Left", "int", 14, 1, 200, 1),
     ParamSpec("pivot_right", "Pivot Right", "int", 3, 1, 100, 1),
@@ -263,6 +263,131 @@ STRATEGIES.append(
         label="Silver FVG Trend Continuation",
         cls=SilverRustOnly,
         params=_SILVER_FVG_PARAMS,
+        rust_only=True,
+    )
+)
+
+
+class BrentMaCrossRustOnly:
+    """Placeholder for the Rust-only Brent MA crossover strategy."""
+
+    name = "brent_ma_cross_rust_only"
+
+    def __init__(self, *_args: object, **kwargs: object) -> None:
+        """Accept engine parameters; the Python engine is not supported."""
+        self.params = dict(kwargs)
+
+    def prepare(self, _bars: object) -> None:
+        """Raise; this strategy runs only in the Rust engine."""
+        raise RuntimeError("эта стратегия доступна только в Rust-движке")
+
+    def on_bar(self, _ctx: object, _bar: object) -> None:
+        """Raise; this strategy runs only in the Rust engine."""
+        raise RuntimeError("эта стратегия доступна только в Rust-движке")
+
+    def plot(self) -> dict[str, list[float | None]]:
+        """Return no extra series."""
+        return {}
+
+
+_BRENT_MA_CROSS_PARAMS = (
+    ParamSpec("ma_type", "Тип MA (0 SMA, 1 EMA, 2 HMA)", "int", 1, 0, 2, 1),
+    ParamSpec("ma_fast_length", "Быстрая MA", "int", 13, 1, 200, 1),
+    ParamSpec("ma_slow_length", "Медленная MA", "int", 21, 1, 200, 1),
+    ParamSpec("use_trend_filter", "Фильтр тренда (3-я MA)", "bool", True),
+    ParamSpec("ma_trend_length", "Трендовая MA", "int", 40, 1, 400, 1),
+    ParamSpec("use_chop_filter", "Фильтр CHOP", "bool", True),
+    ParamSpec("chop_length", "Длина CHOP", "int", 11, 2, 100, 1),
+    ParamSpec("chop_threshold", "Порог CHOP", "float", 51.0, 0.0, 100.0, 1.0),
+    ParamSpec("use_slope_filter", "Фильтр наклона MA", "bool", False),
+    ParamSpec("slope_lookback", "Окно наклона", "int", 5, 1, 100, 1),
+    ParamSpec("slope_threshold", "Порог наклона, %", "float", 0.05, 0.0, 5.0, 0.01),
+    ParamSpec("atr_length", "ATR период", "int", 3, 1, 100, 1),
+    ParamSpec("sl_atr_multiplier", "Стоп (ATR)", "float", 2.6, 0.1, 20.0, 0.1),
+    ParamSpec("rr_ratio", "R:R тейк-профита", "float", 3.0, 0.0, 20.0, 0.1),
+    ParamSpec("use_trailing_stop", "ATR трейлинг", "bool", False),
+    ParamSpec("trail_atr_multiplier", "Трейл (ATR)", "float", 1.5, 0.1, 20.0, 0.1),
+    ParamSpec("use_kishka_filter", "Фильтр Kishka", "bool", True),
+    ParamSpec("kishka_lookback", "Kishka lookback", "int", 25, 5, 200, 1),
+    ParamSpec("kishka_min_crosses", "Kishka мин. пересечений", "float", 2.0, 1.0, 20.0, 1.0),
+    ParamSpec("kishka_max_range", "Kishka макс. диапазон", "float", 2.8, 0.1, 100.0, 0.1),
+    ParamSpec("kishka_max_drift", "Kishka макс. дрейф", "float", 0.5, 0.05, 50.0, 0.05),
+    ParamSpec("kishka_release_range", "Kishka диапазон выхода", "float", 2.5, 0.1, 100.0, 0.1),
+    ParamSpec("kishka_release_drift", "Kishka дрейф выхода", "float", 0.75, 0.05, 50.0, 0.05),
+    ParamSpec("kishka_release_bars", "Kishka баров выхода", "int", 3, 1, 20, 1),
+    ParamSpec("allow_longs", "Разрешить лонги", "bool", True),
+    ParamSpec("allow_shorts", "Разрешить шорты", "bool", True),
+    ParamSpec("max_hold_bars", "Макс. удержание, баров", "int", 0, 0, 2000, 1),
+    ParamSpec("cooldown_bars", "Пауза после убытка, баров", "int", 0, 0, 200, 1),
+    ParamSpec("breakeven_trigger_r", "Безубыток при (R, 0 = off)", "float", 0.0, 0.0, 10.0, 0.1),
+    ParamSpec("max_stop_pct", "Макс. стоп, % цены (0 = off)", "float", 0.0, 0.0, 10.0, 0.1),
+)
+
+STRATEGIES.append(
+    StrategySpec(
+        id="brent_ma_cross",
+        label="Brent MA Crossover + CHOP + Kishka",
+        cls=BrentMaCrossRustOnly,
+        params=_BRENT_MA_CROSS_PARAMS,
+        rust_only=True,
+    )
+)
+
+
+_BRENT_MA_TREND_PARAMS = (
+    ParamSpec("ma_type", "Тип MA (0 SMA, 1 EMA, 2 HMA)", "int", 2, 0, 2, 1),
+    ParamSpec("ma_fast_length", "Быстрая MA", "int", 16, 1, 200, 1),
+    ParamSpec("ma_slow_length", "Медленная MA", "int", 34, 1, 300, 1),
+    ParamSpec("use_trend_filter", "Фильтр тренда (3-я MA)", "bool", False),
+    ParamSpec("ma_trend_length", "Трендовая MA", "int", 200, 1, 600, 1),
+    ParamSpec("use_slope_filter", "Фильтр наклона MA", "bool", True),
+    ParamSpec("slope_lookback", "Окно наклона", "int", 13, 1, 100, 1),
+    ParamSpec("slope_threshold", "Порог наклона, %", "float", 0.05, 0.0, 5.0, 0.01),
+    ParamSpec("use_adx_filter", "Фильтр ADX", "bool", False),
+    ParamSpec("adx_length", "ADX период", "int", 7, 2, 100, 1),
+    ParamSpec("adx_threshold", "Мин. ADX", "float", 15.0, 0.0, 80.0, 1.0),
+    ParamSpec("use_di_filter", "Фильтр DI по направлению", "bool", True),
+    ParamSpec("min_di_spread", "Мин. разрыв DI", "float", 10.0, 0.0, 50.0, 0.5),
+    ParamSpec("use_er_filter", "Фильтр Efficiency Ratio", "bool", True),
+    ParamSpec("er_length", "Окно ER", "int", 5, 2, 100, 1),
+    ParamSpec("min_er", "Минимальный ER", "float", 0.3, 0.0, 1.0, 0.05),
+    ParamSpec("use_chop_filter", "Фильтр CHOP", "bool", True),
+    ParamSpec("chop_length", "Длина CHOP", "int", 14, 2, 100, 1),
+    ParamSpec("chop_threshold", "Порог CHOP", "float", 45.0, 0.0, 100.0, 1.0),
+    ParamSpec("use_htf_filter", "HTF-фильтр", "bool", True),
+    ParamSpec("htf_ema_length", "HTF EMA, баров", "int", 300, 2, 2000, 10),
+    ParamSpec("htf_slope_bars", "HTF наклон, баров", "int", 32, 1, 500, 1),
+    ParamSpec("htf_min_slope", "HTF мин. наклон, %", "float", 0.01, 0.0, 5.0, 0.01),
+    ParamSpec("use_kishka_filter", "Фильтр Kishka (в ATR)", "bool", True),
+    ParamSpec("kishka_lookback", "Kishka lookback", "int", 60, 5, 200, 1),
+    ParamSpec("kishka_min_crosses", "Kishka мин. пересечений", "float", 4.0, 1.0, 20.0, 1.0),
+    ParamSpec("kishka_max_range_atr", "Kishka макс. диапазон (ATR)", "float", 2.5, 0.1, 20.0, 0.1),
+    ParamSpec("kishka_max_drift_atr", "Kishka макс. дрейф (ATR)", "float", 2.0, 0.05, 10.0, 0.05),
+    ParamSpec("kishka_release_range_atr", "Kishka диапазон выхода (ATR)", "float", 3.0, 0.1, 20.0, 0.1),
+    ParamSpec("kishka_release_drift_atr", "Kishka дрейф выхода (ATR)", "float", 0.75, 0.05, 10.0, 0.05),
+    ParamSpec("kishka_release_bars", "Kishka баров выхода", "int", 3, 1, 20, 1),
+    ParamSpec("atr_length", "ATR период", "int", 21, 1, 100, 1),
+    ParamSpec("sl_atr_multiplier", "Стоп (ATR)", "float", 3.5, 0.2, 15.0, 0.1),
+    ParamSpec("max_stop_pct", "Макс. стоп, % цены (0 = off)", "float", 2.0, 0.0, 10.0, 0.1),
+    ParamSpec("rr_ratio", "R:R тейк-профита (0 = off)", "float", 2.5, 0.0, 20.0, 0.1),
+    ParamSpec("use_trailing_stop", "ATR трейлинг", "bool", False),
+    ParamSpec("trail_start_r", "Старт трейла (R)", "float", 1.0, 0.0, 10.0, 0.1),
+    ParamSpec("trail_atr_multiplier", "Трейл (ATR)", "float", 3.0, 0.2, 15.0, 0.1),
+    ParamSpec("breakeven_trigger_r", "Безубыток при (R, 0 = off)", "float", 0.0, 0.0, 10.0, 0.1),
+    ParamSpec("max_hold_bars", "Макс. удержание, баров (0 = off)", "int", 0, 0, 2000, 1),
+    ParamSpec("max_hold_min_mfe_r", "Time stop только при MFE < (R)", "float", 1.0, 0.0, 10.0, 0.1),
+    ParamSpec("cooldown_bars", "Пауза после убытка, баров", "int", 16, 0, 200, 1),
+    ParamSpec("allow_longs", "Разрешить лонги", "bool", True),
+    ParamSpec("allow_shorts", "Разрешить шорты", "bool", True),
+    ParamSpec("allow_reverse", "Разворот на обратном сигнале", "bool", True),
+)
+
+STRATEGIES.append(
+    StrategySpec(
+        id="brent_ma_trend",
+        label="Brent MA Trend (ADX/ER/HTF)",
+        cls=BrentMaCrossRustOnly,
+        params=_BRENT_MA_TREND_PARAMS,
         rust_only=True,
     )
 )
