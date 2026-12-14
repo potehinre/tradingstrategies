@@ -579,11 +579,13 @@ impl Strategy for SilvSweepTrendV2 {
                 match engine.position {
                     0 => {
                         self.set_trend_levels(bar.close, atr, 1);
+                        engine.set_stop(self.stop);
                         engine.submit_entry(1, None);
                     }
                     1 => self.set_trend_levels(bar.close, atr, 1),
                     -1 if self.params.allow_reverse => {
                         self.set_trend_levels(bar.close, atr, 1);
+                        engine.set_stop(self.stop);
                         engine.submit_reversal(1, None);
                     }
                     _ => {}
@@ -594,11 +596,13 @@ impl Strategy for SilvSweepTrendV2 {
                 match engine.position {
                     0 => {
                         self.set_trend_levels(bar.close, atr, -1);
+                        engine.set_stop(self.stop);
                         engine.submit_entry(-1, None);
                     }
                     -1 => self.set_trend_levels(bar.close, atr, -1),
                     1 if self.params.allow_reverse => {
                         self.set_trend_levels(bar.close, atr, -1);
+                        engine.set_stop(self.stop);
                         engine.submit_reversal(-1, None);
                     }
                     _ => {}
@@ -629,11 +633,13 @@ impl Strategy for SilvSweepTrendV2 {
                     0 => {
                         self.pl_swept = true;
                         self.set_range_levels(bar.close, atr, 1);
+                        engine.set_stop(self.stop);
                         engine.submit_entry(1, None);
                     }
                     -1 if self.params.allow_reverse => {
                         self.pl_swept = true;
                         self.set_range_levels(bar.close, atr, 1);
+                        engine.set_stop(self.stop);
                         engine.submit_reversal(1, None);
                     }
                     _ => {}
@@ -645,11 +651,13 @@ impl Strategy for SilvSweepTrendV2 {
                     0 => {
                         self.ph_swept = true;
                         self.set_range_levels(bar.close, atr, -1);
+                        engine.set_stop(self.stop);
                         engine.submit_entry(-1, None);
                     }
                     1 if self.params.allow_reverse => {
                         self.ph_swept = true;
                         self.set_range_levels(bar.close, atr, -1);
+                        engine.set_stop(self.stop);
                         engine.submit_reversal(-1, None);
                     }
                     _ => {}

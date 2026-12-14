@@ -561,6 +561,7 @@ impl Strategy for SilvFvgTrend {
             }
             if let (Some(atr), Some(minimum)) = (atr, touch_min) {
                 self.set_long_levels(bar.close, atr, minimum, bar.high);
+                engine.set_stop(Some(self.trail));
                 match engine.position {
                     0 => engine.submit_entry(1, None),
                     -1 => engine.submit_reversal(1, None),
@@ -573,6 +574,7 @@ impl Strategy for SilvFvgTrend {
             }
             if let (Some(atr), Some(maximum)) = (atr, touch_max) {
                 self.set_short_levels(bar.close, atr, maximum, bar.low);
+                engine.set_stop(Some(self.trail));
                 match engine.position {
                     0 => engine.submit_entry(-1, None),
                     1 => engine.submit_reversal(-1, None),

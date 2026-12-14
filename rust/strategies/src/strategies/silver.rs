@@ -393,6 +393,7 @@ impl Strategy for SilvSweepTrend {
         if trend_long {
             if let Some(atr) = atr {
                 self.set_trend_levels(bar.close, atr, 1);
+                engine.set_stop(self.stop);
                 match engine.position {
                     1 => {}
                     -1 => engine.submit_reversal(1, None),
@@ -402,6 +403,7 @@ impl Strategy for SilvSweepTrend {
         } else if trend_short {
             if let Some(atr) = atr {
                 self.set_trend_levels(bar.close, atr, -1);
+                engine.set_stop(self.stop);
                 match engine.position {
                     -1 => {}
                     1 => engine.submit_reversal(-1, None),
@@ -425,6 +427,7 @@ impl Strategy for SilvSweepTrend {
             if let Some(atr) = atr {
                 self.pl_swept = true;
                 self.set_range_levels(bar.close, atr, 1);
+                engine.set_stop(self.stop);
                 match engine.position {
                     -1 => engine.submit_reversal(1, None),
                     _ => engine.submit_entry(1, None),
@@ -434,6 +437,7 @@ impl Strategy for SilvSweepTrend {
             if let Some(atr) = atr {
                 self.ph_swept = true;
                 self.set_range_levels(bar.close, atr, -1);
+                engine.set_stop(self.stop);
                 match engine.position {
                     1 => engine.submit_reversal(-1, None),
                     _ => engine.submit_entry(-1, None),

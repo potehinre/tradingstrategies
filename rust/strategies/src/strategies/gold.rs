@@ -287,14 +287,18 @@ impl Strategy for GoldVwapEmaHtf {
 
         if long_condition && position == 0 {
             if let Some(value) = atr {
+                let stop = bar.close - self.params.atr_multiplier * value;
+                engine.set_stop(Some(stop));
                 engine.submit_entry(1, None);
-                self.trailing_long = Some(bar.close - self.params.atr_multiplier * value);
+                self.trailing_long = Some(stop);
             }
         }
         if short_condition && position == 0 {
             if let Some(value) = atr {
+                let stop = bar.close + self.params.atr_multiplier * value;
+                engine.set_stop(Some(stop));
                 engine.submit_entry(-1, None);
-                self.trailing_short = Some(bar.close + self.params.atr_multiplier * value);
+                self.trailing_short = Some(stop);
             }
         }
 
