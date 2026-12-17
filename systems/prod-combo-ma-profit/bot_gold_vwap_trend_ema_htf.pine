@@ -1,0 +1,199 @@
+//@version=6
+// System: prod-combo-ma-profit · leg bot_gold_vwap_trend_ema_htf (30m, TVC:GOLD).
+// Preset: gold-vwap-htf-smalldd (tradingstrategies/presets/favorites.json).
+// Ultra search, full 2026-02-09..12-12: net +44844, 57 trades, PF 2.15,
+// DD 5.7%, R2 0.86, profitable weeks 61%.
+// BOT-TF: 30m — интервал, на котором работает стратегия (список: strategies/timeframes.md)
+strategy("BOT — VWAP Trend HTF+ER · SmallDD", overlay=true, initial_capital=100000,
+     default_qty_type=strategy.fixed, default_qty_value=25,
+     commission_type=strategy.commission.percent, commission_value=0.05)
+
+//=============================================================================
+// INPUTS
+//=============================================================================
+string GROUP_VWAP = "1. VWAP / Коррекция"
+string GROUP_HTF  = "2. HTF фильтр направления"
+string GROUP_ER   = "3. Efficiency Ratio — фильтр пилы"
+string GROUP_EXIT = "4. ATR трейлинг-стоп"
+
+// VWAP / pullback
+slopeBars      = input.int(16, "Баров для расчёта наклона VWAP", minval=1, group=GROUP_VWAP)
+slopeThreshold = input.float(4.0, "Порог наклона VWAP", step=0.01, group=GROUP_VWAP)
+pullbackBars   = input.int(11, "Баров для определения коррекции", minval=1, group=GROUP_VWAP)
+pullbackPct    = input.float(0.5, "Допуск коррекции к VWAP (%)", minval=0.0, step=0.1, group=GROUP_VWAP)
+
+// HTF
+useHTFFilter = input.bool(true, "Включить HTF фильтр", group=GROUP_HTF)
+htfTimeframe = input.timeframe("120", "Таймфрейм HTF", group=GROUP_HTF)
+htfEmaLength = input.int(90, "Длина EMA на HTF", minval=1, group=GROUP_HTF)
+htfShift     = input.int(1, "Сдвиг HTF, баров", minval=0, maxval=10, group=GROUP_HTF)
+
+// Efficiency Ratio
+useERFilter = input.bool(true, "Включить Efficiency Ratio", group=GROUP_ER)
+erLength    = input.int(10, "Период Efficiency Ratio", minval=2, group=GROUP_ER)
+minER       = input.float(0.50, "Минимальный Efficiency Ratio", minval=0.0, maxval=1.0, step=0.05, group=GROUP_ER)
+
+// ATR trailing stop
+atrLength     = input.int(17, "Период ATR", minval=1, group=GROUP_EXIT)
+atrMultiplier = input.float(5.0, "Множитель ATR для трейлинга", minval=0.1, step=0.1, group=GROUP_EXIT)
+
+// Bot alerts
+webhookSecret = input.string("", "Webhook secret", group="5. Bot Alerts", tooltip="Секрет из .env бота. Без него алерты будут отклонены.")
+sendAlerts    = input.bool(true, "Send events to the bot", group="5. Bot Alerts")
+dumpTrades    = input.bool(true, "Dump trades to Logs", group="5. Bot Alerts")
+
+//=============================================================================
+// SESSION VWAP AND LOCAL TREND
+//=============================================================================
+vwapValue = ta.vwap(close, timeframe.change("D"))
+
+vwapPrev  = vwapValue[slopeBars]
+vwapSlope = vwapValue - vwapPrev
+
+isUptrend   = vwapSlope > slopeThreshold
+isDowntrend = vwapSlope < -slopeThreshold
+
+//=============================================================================
+// HTF FILTER — USE ONLY THE LAST COMPLETED HTF CANDLE
+// This avoids using values from an unfinished higher-timeframe candle.
+//=============================================================================
+htfClose = request.security(
+     syminfo.tickerid,
+     htfTimeframe,
+     close[1 + htfShift],
+     gaps=barmerge.gaps_off,
+     lookahead=barmerge.lookahead_on)
+
+htfEma = request.security(
+     syminfo.tickerid,
+     htfTimeframe,
+     ta.ema(close, htfEmaLength)[1 + htfShift],
+     gaps=barmerge.gaps_off,
+     lookahead=barmerge.lookahead_on)
+
+htfBullish = htfClose > htfEma
+htfBearish = htfClose < htfEma
+
+htfLongOK  = not useHTFFilter or htfBullish
+htfShortOK = not useHTFFilter or htfBearish
+
+//=============================================================================
+// EFFICIENCY RATIO — FILTER LOW-EFFICIENCY / CHOPPY PRICE ACTION
+// ER = net price movement / total absolute movement over the lookback.
+//=============================================================================
+netMove = math.abs(close - close[erLength])
+pathLength = ta.sma(math.abs(ta.change(close)), erLength) * erLength
+
+erValue = pathLength > 0 ? netMove / pathLength : 0.0
+
+erOK = not useERFilter or erValue >= minER
+
+//=============================================================================
+// ORIGINAL VWAP PULLBACK CONDITIONS
+//=============================================================================
+// Long: price previously moved above VWAP and has now returned near it.
+highAboveVwap = ta.highest(high, pullbackBars) > vwapValue * (1 + pullbackPct / 100)
+pullbackToVwapLong = close <= vwapValue * (1 + pullbackPct / 100) and close >= vwapValue * (1 - pullbackPct / 100) and highAboveVwap
+
+// Short: price previously moved below VWAP and has now returned near it.
+lowBelowVwap = ta.lowest(low, pullbackBars) < vwapValue * (1 - pullbackPct / 100)
+pullbackToVwapShort = close >= vwapValue * (1 - pullbackPct / 100) and close <= vwapValue * (1 + pullbackPct / 100) and lowBelowVwap
+
+// === ATR для трейлинг стопа ===
+atrValue = ta.atr(atrLength)
+
+// === Логика входа ===
+longCondition = isUptrend and pullbackToVwapLong and htfLongOK and erOK
+shortCondition = isDowntrend and pullbackToVwapShort and htfShortOK and erOK
+
+// === Трейлинг стоп ===
+var float trailingStopLong = na
+var float trailingStopShort = na
+
+if strategy.position_size > 0
+    newStop = close - atrMultiplier * atrValue
+    trailingStopLong := na(trailingStopLong) ? newStop : math.max(trailingStopLong, newStop)
+else
+    trailingStopLong := na
+
+if strategy.position_size < 0
+    newStop = close + atrMultiplier * atrValue
+    trailingStopShort := na(trailingStopShort) ? newStop : math.min(trailingStopShort, newStop)
+else
+    trailingStopShort := na
+
+// === Выход по трейлинг стопу ===
+exitLong = strategy.position_size > 0 and not na(trailingStopLong) and close <= trailingStopLong
+exitShort = strategy.position_size < 0 and not na(trailingStopShort) and close >= trailingStopShort
+
+// === Исполнение ордеров ===
+if longCondition and strategy.position_size == 0
+    strategy.entry("Long", strategy.long)
+    trailingStopLong := close - atrMultiplier * atrValue
+
+if shortCondition and strategy.position_size == 0
+    strategy.entry("Short", strategy.short)
+    trailingStopShort := close + atrMultiplier * atrValue
+
+if exitLong
+    strategy.close("Long", comment="Trailing Stop")
+    trailingStopLong := na
+
+if exitShort
+    strategy.close("Short", comment="Trailing Stop")
+    trailingStopShort := na
+
+// === Bot alerts ===
+f_json_num(float value) =>
+    na(value) ? "null" : str.tostring(value)
+
+f_bot_event(string eventName, string side, float price, float sl, float tp, float trail) =>
+    '{"secret":"' + webhookSecret + '","ticker":"' + syminfo.tickerid + '","strategy":"bot_gold_vwap_trend_ema_htf","event":"' + eventName + '","action":"' + side + '","tf":"' + timeframe.period + '","tv_price":' + f_json_num(price) + ',"close":' + f_json_num(close) + ',"sl":' + f_json_num(sl) + ',"tp":' + f_json_num(tp) + ',"trail":' + f_json_num(trail) + ',"timestamp":' + str.tostring(int(math.floor(timenow / 1000))) + '}'
+
+bool entryLong = longCondition and strategy.position_size == 0
+bool entryShort = shortCondition and strategy.position_size == 0
+float prevPosition = nz(strategy.position_size[1], 0.0)
+float currentPosition = strategy.position_size
+bool closedLong = currentPosition <= 0 and prevPosition > 0
+bool closedShort = currentPosition >= 0 and prevPosition < 0
+// The stop is trailed here and sent to the bot: the sandbox does not move a
+// native trailing stop, so `trail` is always null and every tightening step
+// goes out as trail_update.
+bool tightLong = not entryLong and not na(trailingStopLong) and not na(trailingStopLong[1]) and trailingStopLong > trailingStopLong[1]
+bool tightShort = not entryShort and not na(trailingStopShort) and not na(trailingStopShort[1]) and trailingStopShort < trailingStopShort[1]
+
+if sendAlerts
+    if entryLong
+        alert(f_bot_event("entry_long", "buy", close, trailingStopLong, na, na), alert.freq_once_per_bar_close)
+    else if entryShort
+        alert(f_bot_event("entry_short", "sell", close, trailingStopShort, na, na), alert.freq_once_per_bar_close)
+    else if tightLong
+        alert(f_bot_event("trail_update", "buy", close, trailingStopLong, na, na), alert.freq_once_per_bar_close)
+    else if tightShort
+        alert(f_bot_event("trail_update", "sell", close, trailingStopShort, na, na), alert.freq_once_per_bar_close)
+    if closedLong or closedShort
+        alert(f_bot_event("exit_trail", closedLong ? "sell" : "buy", close, na, na, na), alert.freq_once_per_bar_close)
+
+// === Визуализация ===
+plot(vwapValue, "VWAP", color=color.blue, linewidth=2)
+plot(strategy.position_size > 0 ? trailingStopLong : na, "Trailing Stop Long", color=color.green, style=plot.style_linebr, linewidth=2)
+plot(strategy.position_size < 0 ? trailingStopShort : na, "Trailing Stop Short", color=color.red, style=plot.style_linebr, linewidth=2)
+
+plotshape(longCondition, "Long Entry", shape.triangleup, location.belowbar, color.green, size=size.small)
+plotshape(shortCondition, "Short Entry", shape.triangledown, location.abovebar, color.red, size=size.small)
+
+// Подсветка тренда VWAP
+bgcolor(isUptrend ? color.new(color.green, 90) : isDowntrend ? color.new(color.red, 90) : na)
+
+// ===== optional: dump closed trades to Pine Logs for parity =====
+var int dumpedTrades = 0
+
+if dumpTrades and barstate.isconfirmed and strategy.closedtrades > dumpedTrades
+    for tradeNo = dumpedTrades to strategy.closedtrades - 1
+        log.info(str.tostring(tradeNo) + "," +
+                 str.format_time(strategy.closedtrades.entry_time(tradeNo), "yyyy-MM-dd HH:mm") + "," +
+                 str.tostring(strategy.closedtrades.entry_price(tradeNo)) + "," +
+                 str.format_time(strategy.closedtrades.exit_time(tradeNo), "yyyy-MM-dd HH:mm") + "," +
+                 str.tostring(strategy.closedtrades.exit_price(tradeNo)) + "," +
+                 str.tostring(strategy.closedtrades.size(tradeNo)))
+    dumpedTrades := strategy.closedtrades

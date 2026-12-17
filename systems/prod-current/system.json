@@ -1,0 +1,100 @@
+{
+  "id": "prod-current",
+  "name": "Прод · текущая система",
+  "note": "Снимок прода 2026-12-17: 4 активные стратегии, риск 1% на стратегию, дневной лимит 3% (pause_day), правила из strategy_rules. bot_brent_ma_cross исключён: стратегия удалена из движка.",
+  "risk": {
+    "max_daily_risk_percent": 3.0,
+    "daily_action": "pause_day",
+    "max_trades_per_day": 0,
+    "trades_daily_action": "pause_day",
+    "max_stops_per_day": 0,
+    "stops_daily_action": "notify",
+    "max_leverage": 2.0,
+    "max_margin_usage_percent": 50.0,
+    "commission_percent": 0.05
+  },
+  "legs": [
+    {
+      "name": "bot_silv_sweep_trend",
+      "riskPercent": 1.0,
+      "autoApprove": false,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 3.0,
+          "action": "pause"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 5.0,
+          "action": "pause"
+        }
+      ]
+    },
+    {
+      "name": "bot_brent_horn_catcher_washout",
+      "riskPercent": 1.0,
+      "autoApprove": false,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.0,
+          "action": "pause"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 4.0,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "stops",
+          "threshold": 4.0,
+          "action": "pause"
+        }
+      ]
+    },
+    {
+      "name": "bot_gold_vwap_trend_ema_htf",
+      "riskPercent": 1.0,
+      "autoApprove": true,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.5,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 5.0,
+          "action": "pause"
+        }
+      ]
+    },
+    {
+      "name": "bot_silver_fvg_trend_continuation",
+      "riskPercent": 1.0,
+      "autoApprove": true,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 3.5,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 7.0,
+          "action": "pause"
+        }
+      ]
+    }
+  ]
+}

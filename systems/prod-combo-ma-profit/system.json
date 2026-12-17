@@ -1,0 +1,128 @@
+{
+  "id": "prod-combo-ma-profit",
+  "name": "Комбо + MA Trend · max profit",
+  "note": "Комбо 2026-12-17: 4 ноги + дополнительная Brent MA Trend (best из глобального поиска). Риски, правила и сетка — как у prod-current. Baseline: full +736 339 (736.3%), 477 сделок, DD 11.1%, PF 1.98, Sharpe 4.45; декабрь -6.9%. Внимание: в live две стратегии на одном тикере Brent конфликтуют.",
+  "risk": {
+    "max_daily_risk_percent": 3.0,
+    "daily_action": "pause_day",
+    "max_trades_per_day": 0,
+    "trades_daily_action": "pause_day",
+    "max_stops_per_day": 0,
+    "stops_daily_action": "notify",
+    "max_leverage": 2.0
+  },
+  "legs": [
+    {
+      "name": "bot_silv_sweep_trend",
+      "riskPercent": 1.0,
+      "autoApprove": false,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 3.0,
+          "action": "pause"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 5.0,
+          "action": "pause"
+        }
+      ],
+      "pine": "bot_silv_sweep_trend.pine"
+    },
+    {
+      "name": "bot_brent_horn_catcher_washout",
+      "riskPercent": 1.0,
+      "autoApprove": false,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.0,
+          "action": "pause"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 4.0,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "stops",
+          "threshold": 4.0,
+          "action": "pause"
+        }
+      ],
+      "pine": "bot_brent_horn_catcher_washout.pine"
+    },
+    {
+      "name": "bot_gold_vwap_trend_ema_htf",
+      "riskPercent": 1.0,
+      "autoApprove": true,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.5,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 5.0,
+          "action": "pause"
+        }
+      ],
+      "pine": "bot_gold_vwap_trend_ema_htf.pine"
+    },
+    {
+      "name": "bot_silver_fvg_trend_continuation",
+      "riskPercent": 1.0,
+      "autoApprove": true,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 3.5,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 7.0,
+          "action": "pause"
+        }
+      ],
+      "pine": "bot_silver_fvg_trend_continuation.pine"
+    },
+    {
+      "name": "bot_brent_ma_trend",
+      "riskPercent": 1.0,
+      "autoApprove": false,
+      "rules": [
+        {
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.0,
+          "action": "pause"
+        },
+        {
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 4.0,
+          "action": "halve"
+        },
+        {
+          "interval": "week",
+          "metric": "stops",
+          "threshold": 4.0,
+          "action": "pause"
+        }
+      ],
+      "pine": "bot_brent_ma_trend.pine"
+    }
+  ]
+}
