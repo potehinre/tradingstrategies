@@ -1,0 +1,234 @@
+{
+  "presets": [
+    {
+      "id": "prod-current",
+      "name": "Прод · текущая система",
+      "note": "Снимок прода 2026-12-17: 4 активные стратегии, риск 1% на стратегию, дневной лимит 3% (pause_day), правила из strategy_rules. bot_brent_ma_cross исключён: стратегия удалена из движка.",
+      "initialCash": 100000.0,
+      "legs": [
+        {
+          "name": "bot_silv_sweep_trend",
+          "label": "Silver Sweep Trend (прод)",
+          "strategy": "silv_sweep_trend",
+          "dataset": "csv:pine_bars_tvc_silver.csv",
+          "qty": 1000,
+          "commissionPct": 0.05,
+          "slippageTicks": 0,
+          "vwapOffsetHours": null,
+          "htfAnchorMinutes": null,
+          "riskPercent": 1.0,
+          "params": {
+            "adx_length": 14,
+            "adx_threshold": 19.0,
+            "obv_sma_length": 74,
+            "use_ema_filter": false,
+            "ema_length": 50,
+            "atr_length": 14,
+            "use_trend_mode": true,
+            "trend_sl_atr_mult": 2.0,
+            "trend_tp_rr": 4.5,
+            "use_range_mode": true,
+            "pivot_left": 14,
+            "pivot_right": 3,
+            "use_sweep_confirm": true,
+            "range_sl_atr_mult": 1.5,
+            "range_tp_atr_mult": 4.0,
+            "range_trail_atr_mult": 4.0
+          }
+        },
+        {
+          "name": "bot_brent_horn_catcher_washout",
+          "label": "Brent Horn Catcher washout (прод)",
+          "strategy": "brent_hc_v2",
+          "dataset": "csv:pine_bars_blackbull_brent_15m.csv",
+          "qty": 1,
+          "commissionPct": 0.05,
+          "slippageTicks": 0,
+          "vwapOffsetHours": null,
+          "htfAnchorMinutes": null,
+          "riskPercent": 1.0,
+          "params": {
+            "bb_len": 16,
+            "bb_mult": 2.5,
+            "memory_bars": 12,
+            "near_band_pct": 5.0,
+            "min_wave_atr": 1.5,
+            "min_recent_range_atr": 2.5,
+            "adx_threshold": 20.0,
+            "reversal_body_atr": 0.1,
+            "atr_len": 14,
+            "vol_period": 19,
+            "vol_mult": 1.2,
+            "basis_slope_len": 3,
+            "er_len": 5,
+            "min_er": 0.4,
+            "use_regime_filter": true,
+            "washout_bars": 3,
+            "washout_min_drop_atr": 2.2,
+            "washout_vol_mult": 1.4,
+            "stop_pips": 900.0,
+            "pip_size": 0.0,
+            "mintick": 0.001,
+            "use_trend_filter": true,
+            "trend_len": 96,
+            "trend_buffer_atr": 1.0,
+            "use_di_filter": false,
+            "di_spread_min": 0.0,
+            "use_vol_regime": true,
+            "vol_regime_len": 96,
+            "min_atr_ratio": 0.6,
+            "stop_atr_mult": 5.0,
+            "max_hold_bars": 240,
+            "cooldown_bars": 0,
+            "max_streak_losses": 2,
+            "adx_rising_bars": 0,
+            "trend_slope_bars": 0,
+            "knife_bars": 10,
+            "knife_atr": 0.0
+          }
+        },
+        {
+          "name": "bot_gold_vwap_trend_ema_htf",
+          "label": "Gold VWAP Trend EMA HTF (прод)",
+          "strategy": "gold_vwap_ema_htf",
+          "dataset": "csv:pine_bars_tvc_gold.csv",
+          "qty": 25,
+          "commissionPct": 0.05,
+          "slippageTicks": 0,
+          "vwapOffsetHours": 2,
+          "htfAnchorMinutes": 60,
+          "riskPercent": 1.0,
+          "params": {
+            "slope_bars": 8,
+            "slope_threshold": 3.9,
+            "pullback_bars": 4,
+            "pullback_pct": 0.5,
+            "atr_length": 14,
+            "atr_multiplier": 2.5,
+            "use_htf_filter": true,
+            "htf_minutes": 240,
+            "htf_ema_length": 50,
+            "htf_shift": 0,
+            "use_er_filter": true,
+            "er_length": 10,
+            "min_er": 0.4
+          }
+        },
+        {
+          "name": "bot_silver_fvg_trend_continuation",
+          "label": "Silver FVG Trend Continuation (прод)",
+          "strategy": "silv_fvg_trend",
+          "dataset": "csv:pine_bars_tvc_silver_30m.csv",
+          "qty": 1000,
+          "commissionPct": 0.05,
+          "slippageTicks": 0,
+          "vwapOffsetHours": null,
+          "htfAnchorMinutes": null,
+          "riskPercent": 1.0,
+          "params": {
+            "threshold_pct": 0.05,
+            "auto_threshold": false,
+            "req_stream": true,
+            "stream_bars": 2,
+            "stream_min_atr": 1.0,
+            "req_volume": true,
+            "volume_mult": 1.3,
+            "use_trend_filter": true,
+            "trend_ema_len": 200,
+            "ema_slope_bars": 5,
+            "ema_slope_min": 0.1,
+            "min_bars_after_fvg": 2,
+            "max_age_bars": 60,
+            "one_trade_per_fvg": true,
+            "confirm_mode": 1,
+            "sl_buffer_atr": 0.5,
+            "tp_rr": 3.0,
+            "use_trailing": true,
+            "trail_atr_mult": 2.0,
+            "trail_start_r": 1.0,
+            "atr_len": 14,
+            "vol_period": 20
+          }
+        }
+      ],
+      "risk": {
+        "max_daily_risk_percent": 3.0,
+        "daily_action": "pause_day",
+        "max_trades_per_day": 0,
+        "trades_daily_action": "pause_day",
+        "max_stops_per_day": 0,
+        "stops_daily_action": "notify",
+        "max_leverage": 2.0
+      },
+      "rules": [
+        {
+          "leg": "bot_silv_sweep_trend",
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 3.0,
+          "action": "pause"
+        },
+        {
+          "leg": "bot_silv_sweep_trend",
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 5.0,
+          "action": "pause"
+        },
+        {
+          "leg": "bot_brent_horn_catcher_washout",
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.0,
+          "action": "pause"
+        },
+        {
+          "leg": "bot_brent_horn_catcher_washout",
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 4.0,
+          "action": "halve"
+        },
+        {
+          "leg": "bot_brent_horn_catcher_washout",
+          "interval": "week",
+          "metric": "stops",
+          "threshold": 4.0,
+          "action": "pause"
+        },
+        {
+          "leg": "bot_gold_vwap_trend_ema_htf",
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 2.5,
+          "action": "halve"
+        },
+        {
+          "leg": "bot_gold_vwap_trend_ema_htf",
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 5.0,
+          "action": "pause"
+        },
+        {
+          "leg": "bot_silver_fvg_trend_continuation",
+          "interval": "day",
+          "metric": "percent",
+          "threshold": 3.5,
+          "action": "halve"
+        },
+        {
+          "leg": "bot_silver_fvg_trend_continuation",
+          "interval": "week",
+          "metric": "percent",
+          "threshold": 7.0,
+          "action": "pause"
+        }
+      ],
+      "grid": "risk=0.5,1.0,1.5\ndailyRisk=2,3,4\ndailyAction=pause_day,halve,notify\nmaxTrades=0,2,4\ntradesAction=pause_day,notify\nmaxStops=0,2,4\nstopsAction=pause_day,halve\nrule.day.stops.pause=0,1,2\nrule.day.percent.halve=0,1,2,3\nrule.week.percent.pause=0,2,4\nrule.week.stops.pause=0,2,4",
+      "permutations": true,
+      "trials": 1000000,
+      "top": 100
+    }
+  ]
+}
