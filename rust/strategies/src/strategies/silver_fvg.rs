@@ -473,7 +473,7 @@ impl SilvFvgTrend {
         false
     }
 
-    fn update_trailing(&mut self, engine: &Engine<'_>, bar: &Bar) {
+    fn update_trailing(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
         let side = engine.position;
         if side == 0 {
             return;
@@ -498,6 +498,7 @@ impl SilvFvgTrend {
                 }
             }
         }
+        engine.set_active_levels(Some(self.trail), self.tp);
     }
 }
 
@@ -562,6 +563,7 @@ impl Strategy for SilvFvgTrend {
             if let (Some(atr), Some(minimum)) = (atr, touch_min) {
                 self.set_long_levels(bar.close, atr, minimum, bar.high);
                 engine.set_stop(Some(self.trail));
+                engine.set_take(self.tp);
                 match engine.position {
                     0 => engine.submit_entry(1, None),
                     -1 => engine.submit_reversal(1, None),
@@ -575,6 +577,7 @@ impl Strategy for SilvFvgTrend {
             if let (Some(atr), Some(maximum)) = (atr, touch_max) {
                 self.set_short_levels(bar.close, atr, maximum, bar.low);
                 engine.set_stop(Some(self.trail));
+                engine.set_take(self.tp);
                 match engine.position {
                     0 => engine.submit_entry(-1, None),
                     1 => engine.submit_reversal(-1, None),

@@ -282,6 +282,12 @@ impl Strategy for GoldVwapEmaHtf {
             self.trailing_short = None;
         }
 
+        if position > 0 {
+            engine.set_active_levels(self.trailing_long, None);
+        } else if position < 0 {
+            engine.set_active_levels(self.trailing_short, None);
+        }
+
         let exit_long = position > 0 && self.trailing_long.is_some_and(|stop| bar.close <= stop);
         let exit_short = position < 0 && self.trailing_short.is_some_and(|stop| bar.close >= stop);
 

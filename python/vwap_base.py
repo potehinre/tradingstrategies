@@ -147,10 +147,12 @@ class VwapPullbackStrategy:
         if long_condition and position == 0 and atr is not None:
             ctx.enter(1)
             self.trailing_long = bar.close - self.atr_multiplier * atr
+            ctx.set_stop(self.trailing_long)
 
         if short_condition and position == 0 and atr is not None:
             ctx.enter(-1)
             self.trailing_short = bar.close + self.atr_multiplier * atr
+            ctx.set_stop(self.trailing_short)
 
         if exit_long:
             ctx.close("Trailing Stop")

@@ -525,7 +525,7 @@ impl BrentMaTrend {
         }
     }
 
-    fn update_orders(&mut self, engine: &Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
+    fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
         let side = engine.position;
         if side == 0 {
             return;
@@ -572,6 +572,7 @@ impl BrentMaTrend {
                 }
             }
         }
+        engine.set_active_levels(self.stop, self.limit);
     }
 
     fn crossed_up(
@@ -753,6 +754,7 @@ impl Strategy for BrentMaTrend {
 
         if entered_long {
             self.set_levels(close, atr, 1);
+            engine.set_take(self.limit);
             if let Some(stop) = self.stop {
                 if engine.position < 0 {
                     if self.params.allow_reverse {
@@ -767,6 +769,7 @@ impl Strategy for BrentMaTrend {
         }
         if entered_short {
             self.set_levels(close, atr, -1);
+            engine.set_take(self.limit);
             if let Some(stop) = self.stop {
                 if engine.position > 0 {
                     if self.params.allow_reverse {

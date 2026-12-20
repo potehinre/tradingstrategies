@@ -232,7 +232,7 @@ impl SilvSweepTrend {
     }
 
     /// Refresh the orders that will be active on the next bar.
-    fn update_orders(&mut self, engine: &Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
+    fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
         let side = engine.position;
         if side == 0 {
             return;
@@ -277,6 +277,7 @@ impl SilvSweepTrend {
                 }
             }
         }
+        engine.set_active_levels(self.stop, self.limit);
     }
 
     fn update_pivots(&mut self, index: usize) {
@@ -394,6 +395,7 @@ impl Strategy for SilvSweepTrend {
             if let Some(atr) = atr {
                 self.set_trend_levels(bar.close, atr, 1);
                 engine.set_stop(self.stop);
+                engine.set_take(self.limit);
                 match engine.position {
                     1 => {}
                     -1 => engine.submit_reversal(1, None),
@@ -404,6 +406,7 @@ impl Strategy for SilvSweepTrend {
             if let Some(atr) = atr {
                 self.set_trend_levels(bar.close, atr, -1);
                 engine.set_stop(self.stop);
+                engine.set_take(self.limit);
                 match engine.position {
                     -1 => {}
                     1 => engine.submit_reversal(-1, None),
@@ -428,6 +431,7 @@ impl Strategy for SilvSweepTrend {
                 self.pl_swept = true;
                 self.set_range_levels(bar.close, atr, 1);
                 engine.set_stop(self.stop);
+                engine.set_take(self.limit);
                 match engine.position {
                     -1 => engine.submit_reversal(1, None),
                     _ => engine.submit_entry(1, None),
@@ -438,6 +442,7 @@ impl Strategy for SilvSweepTrend {
                 self.ph_swept = true;
                 self.set_range_levels(bar.close, atr, -1);
                 engine.set_stop(self.stop);
+                engine.set_take(self.limit);
                 match engine.position {
                     1 => engine.submit_reversal(-1, None),
                     _ => engine.submit_entry(-1, None),

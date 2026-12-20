@@ -329,7 +329,7 @@ impl SilvSweepTrendV2 {
 
     /// Set levels once on the fill bar, then only tighten them (breakeven and
     /// trailing). Regime changes do not swap the exit scheme anymore.
-    fn update_orders(&mut self, engine: &Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
+    fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
         let side = engine.position;
         if side == 0 {
             return;
@@ -396,6 +396,7 @@ impl SilvSweepTrendV2 {
             };
             self.stop = tighten(self.stop, candidate, side);
         }
+        engine.set_active_levels(self.stop, self.limit);
     }
 
     fn update_pivots(&mut self, index: usize) {
@@ -580,12 +581,14 @@ impl Strategy for SilvSweepTrendV2 {
                     0 => {
                         self.set_trend_levels(bar.close, atr, 1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_entry(1, None);
                     }
                     1 => self.set_trend_levels(bar.close, atr, 1),
                     -1 if self.params.allow_reverse => {
                         self.set_trend_levels(bar.close, atr, 1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_reversal(1, None);
                     }
                     _ => {}
@@ -597,12 +600,14 @@ impl Strategy for SilvSweepTrendV2 {
                     0 => {
                         self.set_trend_levels(bar.close, atr, -1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_entry(-1, None);
                     }
                     -1 => self.set_trend_levels(bar.close, atr, -1),
                     1 if self.params.allow_reverse => {
                         self.set_trend_levels(bar.close, atr, -1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_reversal(-1, None);
                     }
                     _ => {}
@@ -634,12 +639,14 @@ impl Strategy for SilvSweepTrendV2 {
                         self.pl_swept = true;
                         self.set_range_levels(bar.close, atr, 1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_entry(1, None);
                     }
                     -1 if self.params.allow_reverse => {
                         self.pl_swept = true;
                         self.set_range_levels(bar.close, atr, 1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_reversal(1, None);
                     }
                     _ => {}
@@ -652,12 +659,14 @@ impl Strategy for SilvSweepTrendV2 {
                         self.ph_swept = true;
                         self.set_range_levels(bar.close, atr, -1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_entry(-1, None);
                     }
                     1 if self.params.allow_reverse => {
                         self.ph_swept = true;
                         self.set_range_levels(bar.close, atr, -1);
                         engine.set_stop(self.stop);
+                        engine.set_take(self.limit);
                         engine.submit_reversal(-1, None);
                     }
                     _ => {}

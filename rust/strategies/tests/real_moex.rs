@@ -67,6 +67,7 @@ fn request() -> OptimizeRequest {
             initial_cash: 10_000.0,
             risk_pct: 0.0,
             max_notional_pct: 90.0,
+            record_levels: false,
         },
         ..OptimizeRequest::default()
     }
