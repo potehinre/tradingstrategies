@@ -202,6 +202,9 @@ pub(crate) fn manage(
             }
         }
     }
+    if let Some(current) = strategy.stop {
+        engine.set_active_levels(Some(current), None);
+    }
 }
 pub(crate) fn signal(
     strategy: &mut StrategyState,
@@ -422,4 +425,89 @@ pub(crate) fn signal(
         return Some((-1, bar.high + offset));
     }
     None
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::Params;
+    use strategy_core::{Bar, Engine, Instrument, Strategy};
+    use strategy_optimizer::ParamMap;
+
+    struct Managing {
+        state: StrategyState,
+        params: Params,
+    }
+
+    impl Strategy for Managing {
+        fn name(&self) -> &str {
+            "managing"
+        }
+
+        fn prepare(&mut self, _bars: &[Bar]) {}
+
+        fn on_bar(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
+            let index = engine.index;
+            if index == 0 && engine.position == 0 {
+                engine.submit_entry(1, Some(95.0));
+                self.state.signal_index = Some(index);
+                self.state.pending_stop = Some(95.0);
+                return;
+            }
+            if engine.position != 0 {
+                manage(&mut self.state, engine, index, bar, 1.0, &self.params);
+            }
+        }
+    }
+
+    fn bar(ts: i64, open: f64, high: f64, low: f64, close: f64) -> Bar {
+        Bar {
+            ts,
+            day: 1,
+            open,
+            high,
+            low,
+            close,
+            volume: 1.0,
+        }
+    }
+
+    #[test]
+    fn manage_publishes_the_ratcheted_stop_for_the_live_evaluator() {
+        let bars = vec![
+            bar(1, 100.0, 101.0, 99.0, 100.0),
+            bar(2, 100.0, 102.0, 99.0, 101.0),
+            bar(3, 101.0, 101.5, 99.5, 100.0),
+        ];
+        let instrument = Instrument {
+            secid: "TEST".to_string(),
+            asset: "TEST".to_string(),
+            short_name: "TEST".to_string(),
+            min_step: 1.0,
+            step_price: 1.0,
+            initial_margin: 0.0,
+            last_trade_date: String::new(),
+            commission: 0.0,
+            slippage_ticks: 0,
+            currency: "RUB".to_string(),
+            lot_volume: 1.0,
+            quote_currency: "RUB".to_string(),
+            slippage_pct: 0.0,
+            commission_pct: 0.0,
+        };
+        let mut engine = Engine::new(&instrument, &bars, 1, 100_000.0, 0.0, 100.0);
+        let mut strategy = Managing {
+            state: StrategyState::new(),
+            params: Params::from_map(&ParamMap::new()),
+        };
+        strategy.prepare(&bars);
+        for index in 0..bars.len() {
+            engine.fill_bar(index);
+            engine.signal_bar(&mut strategy, index, true, 0.0);
+        }
+
+        assert_eq!(engine.position, 1);
+        assert_eq!(engine.active_stop(), Some(98.5));
+    }
 }
