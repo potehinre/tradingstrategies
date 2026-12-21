@@ -43,6 +43,7 @@ STRATEGIES: list[StrategySpec] = [
         supports_htf_anchor=True,
         default_vwap_offset_hours=2,
         default_htf_anchor_minutes=60,
+        rust_only=True,
     ),
 ]
 
@@ -128,6 +129,7 @@ STRATEGIES.append(
             ParamSpec("knife_bars", "Окно ножа, баров", "int", 10, 2, 96, 1),
             ParamSpec("knife_atr", "Блок ножа (ATR, 0 = off)", "float", 0.0, 0.0, 10.0, 0.5),
         ),
+        rust_only=True,
     )
 )
 
