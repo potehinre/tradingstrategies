@@ -525,7 +525,13 @@ impl BrentMaTrend {
         }
     }
 
-    fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
+    fn update_orders(
+        &mut self,
+        engine: &mut Engine<'_>,
+        bar: &Bar,
+        index: usize,
+        just_opened: bool,
+    ) {
         let side = engine.position;
         if side == 0 {
             return;
@@ -645,6 +651,13 @@ impl Strategy for BrentMaTrend {
         let ref_bar = engine.bars().get(ref_index).copied().unwrap_or(*bar);
         let atr = self.indicators.atr.get(ref_index).copied().flatten();
         self.set_levels(ref_bar.close, atr, side);
+        if let Some(stop) = engine.seed_stop() {
+            self.stop = Some(stop);
+            self.initial_risk = (engine.entry_price - stop).abs();
+        }
+        if let Some(take) = engine.seed_take() {
+            self.limit = Some(take);
+        }
         engine.set_stop(self.stop);
         engine.set_take(self.limit);
         engine.set_active_levels(self.stop, self.limit);

@@ -230,13 +230,23 @@ impl SilvSweepTrend {
     /// ATR trail anchored to the bar close (`close -/+ trail_mult * ATR`),
     /// seeded from the initial range stop so it starts no wider than it, and
     /// ratcheted in the position's favour on every bar. The stop never widens.
-    fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
+    fn update_orders(
+        &mut self,
+        engine: &mut Engine<'_>,
+        bar: &Bar,
+        index: usize,
+        just_opened: bool,
+    ) {
         let side = engine.position;
         if side == 0 {
             return;
         }
         if just_opened {
-            self.trail = None;
+            self.trail = if engine.manage_only() {
+                self.stop
+            } else {
+                None
+            };
         }
 
         let is_range = self.adx[index].is_some_and(|value| value < self.params.adx_threshold);
@@ -250,12 +260,23 @@ impl SilvSweepTrend {
             return;
         };
         let long = side > 0;
-        let initial = engine.entry_price - side as f64 * self.params.range_sl_atr_mult * atr;
+        let fallback_initial =
+            engine.entry_price - side as f64 * self.params.range_sl_atr_mult * atr;
+        let initial = if engine.manage_only() {
+            engine.seed_stop().unwrap_or(fallback_initial)
+        } else {
+            fallback_initial
+        };
         let raw = bar.close - side as f64 * self.params.range_trail_atr_mult * atr;
         let trail = ratchet_trail(self.trail, raw, initial, long);
         self.trail = Some(trail);
         self.stop = Some(trail);
-        self.limit = Some(engine.entry_price + side as f64 * self.params.range_tp_atr_mult * atr);
+        let fallback_limit = engine.entry_price + side as f64 * self.params.range_tp_atr_mult * atr;
+        self.limit = Some(if engine.manage_only() {
+            engine.seed_take().unwrap_or(fallback_limit)
+        } else {
+            fallback_limit
+        });
         self.entry_kind = EntryKind::Range;
         engine.set_active_levels(self.stop, self.limit);
     }
@@ -323,12 +344,26 @@ impl Strategy for SilvSweepTrend {
             .copied()
             .flatten()
             .is_some_and(|value| value < self.params.adx_threshold);
-        if let Some(atr) = atr {
-            if is_range {
-                self.set_range_levels(ref_bar.close, atr, side);
-            } else {
-                self.set_trend_levels(ref_bar.close, atr, side);
+        match atr {
+            Some(value) if is_range => self.set_range_levels(ref_bar.close, value, side),
+            Some(value) => self.set_trend_levels(ref_bar.close, value, side),
+            None => {
+                self.entry_kind = if is_range {
+                    EntryKind::Range
+                } else {
+                    EntryKind::Trend
+                };
+                self.trail = None;
             }
+        }
+        if let Some(stop) = engine.seed_stop() {
+            self.stop = Some(stop);
+        }
+        if let Some(take) = engine.seed_take() {
+            self.limit = Some(take);
+        }
+        self.trail = None;
+        if self.stop.is_some() || self.limit.is_some() {
             engine.set_stop(self.stop);
             engine.set_take(self.limit);
             engine.set_active_levels(self.stop, self.limit);
@@ -639,5 +674,81 @@ mod tests {
         assert!(crosses(Some(2.0), Some(1.0), Some(1.0), Some(1.5), true));
         assert!(!crosses(Some(2.0), Some(1.0), None, Some(1.5), true));
         assert!(crosses(Some(1.0), Some(2.0), Some(1.5), Some(1.0), false));
+    }
+
+    #[test]
+    fn seeded_levels_survive_the_replay_entry() {
+        use strategy_core::Instrument;
+        use strategy_optimizer::live::run_live_seeded;
+        use strategy_optimizer::{ParamMap, RunSettings};
+
+        let bars = vec![
+            Bar {
+                ts: 1,
+                day: 1,
+                open: 100.0,
+                high: 101.0,
+                low: 99.0,
+                close: 100.0,
+                volume: 1.0,
+            },
+            Bar {
+                ts: 3600,
+                day: 1,
+                open: 100.0,
+                high: 100.5,
+                low: 99.5,
+                close: 100.0,
+                volume: 1.0,
+            },
+            Bar {
+                ts: 7200,
+                day: 1,
+                open: 100.0,
+                high: 100.5,
+                low: 97.5,
+                close: 99.0,
+                volume: 1.0,
+            },
+        ];
+        let instrument = Instrument {
+            secid: "TEST".to_string(),
+            asset: "TEST".to_string(),
+            short_name: "TEST".to_string(),
+            min_step: 0.01,
+            step_price: 0.01,
+            initial_margin: 0.0,
+            last_trade_date: String::new(),
+            commission: 0.0,
+            slippage_ticks: 0,
+            currency: "RUB".to_string(),
+            lot_volume: 1.0,
+            quote_currency: "RUB".to_string(),
+            slippage_pct: 0.0,
+            commission_pct: 0.0,
+        };
+        let settings = RunSettings {
+            qty: 1,
+            initial_cash: 100_000.0,
+            risk_pct: 0.0,
+            max_notional_pct: 100.0,
+            record_levels: true,
+        };
+        let result = run_live_seeded(
+            &bars,
+            &instrument,
+            &settings,
+            &SilverFactory,
+            &ParamMap::new(),
+            1,
+            1,
+            100.0,
+            Some(98.0),
+            Some(103.0),
+        );
+        let trade = result.trades.last().expect("one replay trade");
+        assert_eq!(trade.exit_price, 98.0);
+        assert_eq!(trade.stop_price, Some(98.0));
+        assert_eq!(trade.take_price, Some(103.0));
     }
 }

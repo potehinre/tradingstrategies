@@ -55,11 +55,12 @@ impl Strategy for BrentV2 {
                 offset = offset.max(self.params.stop_atr_mult * atr);
             }
         }
-        let stop = if side > 0 {
+        let fallback_stop = if side > 0 {
             ref_bar.low - offset
         } else {
             ref_bar.high + offset
         };
+        let stop = engine.seed_stop().unwrap_or(fallback_stop);
         self.state.stop = Some(stop);
         self.state.pending_stop = None;
         self.state.signal_index = Some(ref_index);

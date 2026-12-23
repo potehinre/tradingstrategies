@@ -225,20 +225,24 @@ impl Strategy for GoldVwapEmaHtf {
         let ref_index = index.saturating_sub(1);
         let ref_bar = engine.bars().get(ref_index).copied().unwrap_or(*bar);
         let atr = self.atr.get(ref_index).copied().flatten();
-        if let Some(value) = atr {
+        let fallback = atr.map(|value| {
             if side > 0 {
-                let stop = ref_bar.close - self.params.atr_multiplier * value;
-                self.trailing_long = Some(stop);
-                engine.set_stop(Some(stop));
-                engine.set_take(None);
-                engine.set_active_levels(Some(stop), None);
+                ref_bar.close - self.params.atr_multiplier * value
             } else {
-                let stop = ref_bar.close + self.params.atr_multiplier * value;
-                self.trailing_short = Some(stop);
-                engine.set_stop(Some(stop));
-                engine.set_take(None);
-                engine.set_active_levels(Some(stop), None);
+                ref_bar.close + self.params.atr_multiplier * value
             }
+        });
+        let stop = engine.seed_stop().or(fallback);
+        if let Some(stop) = stop {
+            if side > 0 {
+                self.trailing_long = Some(stop);
+            } else {
+                self.trailing_short = Some(stop);
+            }
+            let take = engine.seed_take();
+            engine.set_stop(Some(stop));
+            engine.set_take(take);
+            engine.set_active_levels(Some(stop), take);
         }
     }
 
@@ -304,10 +308,15 @@ impl Strategy for GoldVwapEmaHtf {
             self.trailing_short = None;
         }
 
+        let seeded_take = if engine.manage_only() {
+            engine.seed_take()
+        } else {
+            None
+        };
         if position > 0 {
-            engine.set_active_levels(self.trailing_long, None);
+            engine.set_active_levels(self.trailing_long, seeded_take);
         } else if position < 0 {
-            engine.set_active_levels(self.trailing_short, None);
+            engine.set_active_levels(self.trailing_short, seeded_take);
         }
 
         let exit_long = position > 0 && self.trailing_long.is_some_and(|stop| bar.close <= stop);

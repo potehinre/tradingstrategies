@@ -329,7 +329,13 @@ impl SilvSweepTrendV2 {
 
     /// Set levels once on the fill bar, then only tighten them (breakeven and
     /// trailing). Regime changes do not swap the exit scheme anymore.
-    fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
+    fn update_orders(
+        &mut self,
+        engine: &mut Engine<'_>,
+        bar: &Bar,
+        index: usize,
+        just_opened: bool,
+    ) {
         let side = engine.position;
         if side == 0 {
             return;
@@ -341,13 +347,20 @@ impl SilvSweepTrendV2 {
             self.entry_atr = self.atr[index].unwrap_or(0.0);
             if self.entry_kind == EntryKind::Range {
                 if let Some(atr) = self.atr[index] {
-                    self.stop = Some(
-                        engine.entry_price - side as f64 * self.params.range_sl_atr_mult * atr,
-                    );
-                    self.limit = if self.params.range_tp_atr_mult > 0.0 {
-                        Some(engine.entry_price + side as f64 * self.params.range_tp_atr_mult * atr)
+                    let fallback_stop =
+                        engine.entry_price - side as f64 * self.params.range_sl_atr_mult * atr;
+                    self.stop = Some(if engine.manage_only() {
+                        engine.seed_stop().unwrap_or(fallback_stop)
                     } else {
-                        None
+                        fallback_stop
+                    });
+                    let fallback_limit = (self.params.range_tp_atr_mult > 0.0).then(|| {
+                        engine.entry_price + side as f64 * self.params.range_tp_atr_mult * atr
+                    });
+                    self.limit = if engine.manage_only() {
+                        engine.seed_take().or(fallback_limit)
+                    } else {
+                        fallback_limit
                     };
                 }
             }
@@ -486,6 +499,14 @@ impl Strategy for SilvSweepTrendV2 {
             } else {
                 self.set_range_levels(ref_bar.close, atr, side);
             }
+        }
+        if let Some(stop) = engine.seed_stop() {
+            self.stop = Some(stop);
+        }
+        if let Some(take) = engine.seed_take() {
+            self.limit = Some(take);
+        }
+        if self.stop.is_some() || self.limit.is_some() {
             engine.set_stop(self.stop);
             engine.set_take(self.limit);
             engine.set_active_levels(self.stop, self.limit);
