@@ -509,6 +509,36 @@
       "slippageTicks": 0
     },
     {
+      "id": "moex-silv-sweep-trend-smooth",
+      "name": "Silver Sweep Trend · MOEX smooth (trail fix)",
+      "note": "MOEX 2025-12-18..2026-12-17, fees 0.05%, fixed Rust trailing port: full net +63 784, 109 trades, PF 2.04, DD 8.4%, R² 0.93, +weeks 58%, worst week -2 598 (-2.6% capital), sides 43/57, OOS 2026-10-16..12-17 +3 415 (22 trades). Проходит все hard-критерии; params применены в активной системе prod-combo-ma-profit-moex.",
+      "strategy": "silv_sweep_trend",
+      "engine": "rust",
+      "dataset": "csv:moex_year_bars_silver_1h.csv",
+      "params": {
+        "adx_length": 14,
+        "adx_threshold": 18,
+        "obv_sma_length": 130,
+        "use_ema_filter": false,
+        "ema_length": 50,
+        "atr_length": 26,
+        "use_trend_mode": true,
+        "trend_sl_atr_mult": 2.0,
+        "trend_tp_rr": 3.5,
+        "use_range_mode": true,
+        "pivot_left": 5,
+        "pivot_right": 3,
+        "use_sweep_confirm": true,
+        "range_sl_atr_mult": 2.0,
+        "range_tp_atr_mult": 3.0,
+        "range_trail_atr_mult": 2.5
+      },
+      "qty": 1000,
+      "initialCash": 100000.0,
+      "commissionPct": 0.05,
+      "slippageTicks": 0
+    },
+    {
       "id": "moex-brent-hc-v2",
       "name": "Brent HC · MOEX best",
       "note": "MOEX-оптимизация 2025-12-18..2026-12-17: +46 877, 181 сделка, DD 5.5%, R² 0.88",
