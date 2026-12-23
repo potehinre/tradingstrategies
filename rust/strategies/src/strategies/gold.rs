@@ -220,6 +220,28 @@ impl Strategy for GoldVwapEmaHtf {
         self.trailing_short = None;
     }
 
+    fn seed_trade(&mut self, engine: &mut Engine<'_>, bar: &Bar, side: i32) {
+        let index = engine.index;
+        let ref_index = index.saturating_sub(1);
+        let ref_bar = engine.bars().get(ref_index).copied().unwrap_or(*bar);
+        let atr = self.atr.get(ref_index).copied().flatten();
+        if let Some(value) = atr {
+            if side > 0 {
+                let stop = ref_bar.close - self.params.atr_multiplier * value;
+                self.trailing_long = Some(stop);
+                engine.set_stop(Some(stop));
+                engine.set_take(None);
+                engine.set_active_levels(Some(stop), None);
+            } else {
+                let stop = ref_bar.close + self.params.atr_multiplier * value;
+                self.trailing_short = Some(stop);
+                engine.set_stop(Some(stop));
+                engine.set_take(None);
+                engine.set_active_levels(Some(stop), None);
+            }
+        }
+    }
+
     fn on_bar(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
         let index = engine.index;
         let vwap = self.vwap[index];
@@ -291,20 +313,22 @@ impl Strategy for GoldVwapEmaHtf {
         let exit_long = position > 0 && self.trailing_long.is_some_and(|stop| bar.close <= stop);
         let exit_short = position < 0 && self.trailing_short.is_some_and(|stop| bar.close >= stop);
 
-        if long_condition && position == 0 {
-            if let Some(value) = atr {
-                let stop = bar.close - self.params.atr_multiplier * value;
-                engine.set_stop(Some(stop));
-                engine.submit_entry(1, None);
-                self.trailing_long = Some(stop);
+        if !engine.manage_only() {
+            if long_condition && position == 0 {
+                if let Some(value) = atr {
+                    let stop = bar.close - self.params.atr_multiplier * value;
+                    engine.set_stop(Some(stop));
+                    engine.submit_entry(1, None);
+                    self.trailing_long = Some(stop);
+                }
             }
-        }
-        if short_condition && position == 0 {
-            if let Some(value) = atr {
-                let stop = bar.close + self.params.atr_multiplier * value;
-                engine.set_stop(Some(stop));
-                engine.submit_entry(-1, None);
-                self.trailing_short = Some(stop);
+            if short_condition && position == 0 {
+                if let Some(value) = atr {
+                    let stop = bar.close + self.params.atr_multiplier * value;
+                    engine.set_stop(Some(stop));
+                    engine.submit_entry(-1, None);
+                    self.trailing_short = Some(stop);
+                }
             }
         }
 

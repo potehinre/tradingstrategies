@@ -40,6 +40,33 @@ impl Strategy for BrentV2 {
         self.indicators = compute_indicators(bars, &self.params);
     }
 
+    fn seed_trade(&mut self, engine: &mut Engine<'_>, bar: &Bar, side: i32) {
+        let index = engine.index;
+        let ref_index = index.saturating_sub(1);
+        let ref_bar = engine.bars().get(ref_index).copied().unwrap_or(*bar);
+        let mut offset = self.params.stop_pips
+            * if self.params.pip_size > 0.0 {
+                self.params.pip_size
+            } else {
+                self.params.mintick
+            };
+        if self.params.stop_atr_mult > 0.0 {
+            if let Some(atr) = self.indicators.atr.get(ref_index).copied().flatten() {
+                offset = offset.max(self.params.stop_atr_mult * atr);
+            }
+        }
+        let stop = if side > 0 {
+            ref_bar.low - offset
+        } else {
+            ref_bar.high + offset
+        };
+        self.state.stop = Some(stop);
+        self.state.pending_stop = None;
+        self.state.signal_index = Some(ref_index);
+        self.state.entry_index = Some(ref_index);
+        engine.set_active_levels(Some(stop), None);
+    }
+
     fn on_bar(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
         let index = engine.index;
         signals::book_exit(&mut self.state, engine, bar, index, &self.params);
@@ -54,6 +81,13 @@ impl Strategy for BrentV2 {
             if let Some(atr) = self.indicators.atr[index] {
                 offset = offset.max(self.params.stop_atr_mult * atr);
             }
+        }
+
+        if engine.manage_only() {
+            if engine.position != 0 {
+                signals::manage(&mut self.state, engine, index, bar, offset, &self.params);
+            }
+            return;
         }
 
         signals::update_candidate(&mut self.state, index, bar, &self.indicators, &self.params);

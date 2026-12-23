@@ -530,6 +530,25 @@ impl Strategy for SilvFvgTrend {
         self.clear_trade_state();
     }
 
+    fn seed_trade(&mut self, engine: &mut Engine<'_>, bar: &Bar, side: i32) {
+        let entry = engine.entry_price;
+        let index = engine.index;
+        let atr = self.atr.get(index).copied().flatten().unwrap_or(0.0);
+        let stop = engine.seed_stop().unwrap_or_else(|| {
+            let risk = if atr > 0.0 { atr } else { entry * 0.01 };
+            entry - side as f64 * risk
+        });
+        self.entry_ref = entry;
+        self.init_risk = (entry - stop).abs();
+        self.trail = stop;
+        self.tp = engine.seed_take().or_else(|| {
+            (self.init_risk > 0.0).then(|| entry + side as f64 * self.init_risk * self.params.tp_rr)
+        });
+        self.hh = if side > 0 { Some(bar.high) } else { None };
+        self.ll = if side < 0 { Some(bar.low) } else { None };
+        engine.set_active_levels(Some(self.trail), self.tp);
+    }
+
     fn on_bar(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
         let index = engine.index;
         let atr = self.atr.get(index).copied().flatten();
@@ -540,6 +559,9 @@ impl Strategy for SilvFvgTrend {
             } else {
                 self.update_trailing(engine, bar);
             }
+        }
+        if engine.manage_only() {
+            return;
         }
 
         let (bull_stream, bear_stream) = self.stream_flags(index, atr);

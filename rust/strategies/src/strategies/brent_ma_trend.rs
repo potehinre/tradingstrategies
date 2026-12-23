@@ -639,11 +639,43 @@ impl Strategy for BrentMaTrend {
         self.noted_trades = 0;
     }
 
+    fn seed_trade(&mut self, engine: &mut Engine<'_>, bar: &Bar, side: i32) {
+        let index = engine.index;
+        let ref_index = index.saturating_sub(1);
+        let ref_bar = engine.bars().get(ref_index).copied().unwrap_or(*bar);
+        let atr = self.indicators.atr.get(ref_index).copied().flatten();
+        self.set_levels(ref_bar.close, atr, side);
+        engine.set_stop(self.stop);
+        engine.set_take(self.limit);
+        engine.set_active_levels(self.stop, self.limit);
+    }
+
     fn on_bar(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
         let index = engine.index;
         self.note_closed_trades(engine, index);
 
         let just_opened = self.last_position != engine.position;
+        if engine.manage_only() {
+            if engine.position != 0 && !just_opened && self.check_exits(engine, bar) {
+                self.clear_levels();
+            }
+            if engine.position != 0
+                && !just_opened
+                && self.params.max_hold_bars > 0
+                && index.saturating_sub(self.entry_index) >= self.params.max_hold_bars
+            {
+                let mfe = self.mfe_distance(engine.position, engine.entry_price, bar);
+                let enough = self.initial_risk > 0.0
+                    && mfe >= self.params.max_hold_min_mfe_r * self.initial_risk;
+                if !enough {
+                    engine.exit_at(bar.close, "Time stop");
+                    self.clear_levels();
+                }
+            }
+            self.update_orders(engine, bar, index, just_opened);
+            self.last_position = engine.position;
+            return;
+        }
         if engine.position != 0 && !just_opened && self.check_exits(engine, bar) {
             self.clear_levels();
             self.note_closed_trades(engine, index);

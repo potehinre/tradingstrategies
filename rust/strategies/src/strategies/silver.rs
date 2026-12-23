@@ -312,11 +312,39 @@ impl Strategy for SilvSweepTrend {
         self.last_position = 0;
     }
 
+    fn seed_trade(&mut self, engine: &mut Engine<'_>, bar: &Bar, side: i32) {
+        let index = engine.index;
+        let ref_index = index.saturating_sub(1);
+        let ref_bar = engine.bars().get(ref_index).copied().unwrap_or(*bar);
+        let atr = self.atr.get(ref_index).copied().flatten();
+        let is_range = self
+            .adx
+            .get(ref_index)
+            .copied()
+            .flatten()
+            .is_some_and(|value| value < self.params.adx_threshold);
+        if let Some(atr) = atr {
+            if is_range {
+                self.set_range_levels(ref_bar.close, atr, side);
+            } else {
+                self.set_trend_levels(ref_bar.close, atr, side);
+            }
+            engine.set_stop(self.stop);
+            engine.set_take(self.limit);
+            engine.set_active_levels(self.stop, self.limit);
+        }
+    }
+
     fn on_bar(&mut self, engine: &mut Engine<'_>, bar: &Bar) {
         let index = engine.index;
         let just_opened = self.last_position != engine.position;
         if engine.position != 0 && !just_opened && self.check_exits(engine, bar) {
             self.clear_trade_state();
+        }
+        if engine.manage_only() {
+            self.update_orders(engine, bar, index, just_opened);
+            self.last_position = engine.position;
+            return;
         }
         self.update_orders(engine, bar, index, just_opened);
 
