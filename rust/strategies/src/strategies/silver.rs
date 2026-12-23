@@ -112,9 +112,7 @@ struct SilvSweepTrend {
     entry_kind: EntryKind,
     stop: Option<f64>,
     limit: Option<f64>,
-    trail_distance: Option<f64>,
-    trail_high: f64,
-    trail_low: f64,
+    trail: Option<f64>,
     last_position: i32,
 }
 
@@ -138,9 +136,7 @@ impl SilvSweepTrend {
             entry_kind: EntryKind::None,
             stop: None,
             limit: None,
-            trail_distance: None,
-            trail_high: 0.0,
-            trail_low: 0.0,
+            trail: None,
             last_position: 0,
         }
     }
@@ -149,24 +145,21 @@ impl SilvSweepTrend {
         self.entry_kind = EntryKind::None;
         self.stop = None;
         self.limit = None;
-        self.trail_distance = None;
-        self.trail_high = 0.0;
-        self.trail_low = 0.0;
+        self.trail = None;
     }
 
     fn set_trend_levels(&mut self, close: f64, atr: f64, side: i32) {
         let risk = self.params.trend_sl_atr_mult * atr;
         self.stop = Some(close - side as f64 * risk);
         self.limit = Some(close + side as f64 * self.params.trend_tp_rr * risk);
-        self.trail_distance = None;
+        self.trail = None;
         self.entry_kind = EntryKind::Trend;
     }
 
     fn set_range_levels(&mut self, close: f64, atr: f64, side: i32) {
         self.stop = Some(close - side as f64 * self.params.range_sl_atr_mult * atr);
         self.limit = Some(close + side as f64 * self.params.range_tp_atr_mult * atr);
-        self.trail_distance = (self.params.range_trail_atr_mult > 0.0)
-            .then_some(self.params.range_trail_atr_mult * atr);
+        self.trail = None;
         self.entry_kind = EntryKind::Range;
     }
 
@@ -232,51 +225,38 @@ impl SilvSweepTrend {
     }
 
     /// Refresh the orders that will be active on the next bar.
+    ///
+    /// Mirrors `silver_sweep_trend.pine`: in range mode the exit stop is an
+    /// ATR trail anchored to the bar close (`close -/+ trail_mult * ATR`),
+    /// seeded from the initial range stop so it starts no wider than it, and
+    /// ratcheted in the position's favour on every bar. The stop never widens.
     fn update_orders(&mut self, engine: &mut Engine<'_>, bar: &Bar, index: usize, just_opened: bool) {
         let side = engine.position;
         if side == 0 {
             return;
         }
         if just_opened {
-            self.trail_high = engine.entry_price;
-            self.trail_low = engine.entry_price;
+            self.trail = None;
         }
 
         let is_range = self.adx[index].is_some_and(|value| value < self.params.adx_threshold);
-        if is_range {
-            if let Some(atr) = self.atr[index] {
-                self.stop =
-                    Some(engine.entry_price - side as f64 * self.params.range_sl_atr_mult * atr);
-                self.limit =
-                    Some(engine.entry_price + side as f64 * self.params.range_tp_atr_mult * atr);
-                if self.params.range_trail_atr_mult > 0.0 {
-                    self.trail_distance = Some(self.params.range_trail_atr_mult * atr);
-                }
-                self.entry_kind = EntryKind::Range;
-            }
+        if !is_range {
+            self.trail = None;
+            engine.set_active_levels(self.stop, self.limit);
+            return;
         }
-
-        if let Some(distance) = self.trail_distance {
-            if side > 0 {
-                self.trail_high = self.trail_high.max(bar.high);
-                if self.trail_high - engine.entry_price >= distance {
-                    let candidate = self.trail_high - distance;
-                    self.stop = Some(
-                        self.stop
-                            .map_or(candidate, |current| current.max(candidate)),
-                    );
-                }
-            } else {
-                self.trail_low = self.trail_low.min(bar.low);
-                if engine.entry_price - self.trail_low >= distance {
-                    let candidate = self.trail_low + distance;
-                    self.stop = Some(
-                        self.stop
-                            .map_or(candidate, |current| current.min(candidate)),
-                    );
-                }
-            }
-        }
+        let Some(atr) = self.atr[index] else {
+            engine.set_active_levels(self.stop, self.limit);
+            return;
+        };
+        let long = side > 0;
+        let initial = engine.entry_price - side as f64 * self.params.range_sl_atr_mult * atr;
+        let raw = bar.close - side as f64 * self.params.range_trail_atr_mult * atr;
+        let trail = ratchet_trail(self.trail, raw, initial, long);
+        self.trail = Some(trail);
+        self.stop = Some(trail);
+        self.limit = Some(engine.entry_price + side as f64 * self.params.range_tp_atr_mult * atr);
+        self.entry_kind = EntryKind::Range;
         engine.set_active_levels(self.stop, self.limit);
     }
 
@@ -454,6 +434,16 @@ impl Strategy for SilvSweepTrend {
     }
 }
 
+/// Seed or ratchet the range trailing stop in the position's favour.
+fn ratchet_trail(previous: Option<f64>, raw: f64, initial: f64, long: bool) -> f64 {
+    match previous {
+        Some(current) if long => current.max(raw),
+        Some(current) => current.min(raw),
+        None if long => raw.max(initial),
+        None => raw.min(initial),
+    }
+}
+
 fn crosses(
     current_left: Option<f64>,
     current_right: Option<f64>,
@@ -604,6 +594,16 @@ mod tests {
         assert_eq!(highs[3], Some(5.0));
         assert_eq!(highs[2], None);
         assert_eq!(lows[3], Some(0.5));
+    }
+
+    #[test]
+    fn range_trail_only_tightens_like_pine() {
+        assert_eq!(ratchet_trail(Some(44.48), 44.51, 44.48, false), 44.48);
+        assert_eq!(ratchet_trail(None, 45.0, 44.48, false), 44.48);
+        assert_eq!(ratchet_trail(Some(44.48), 44.10, 44.48, false), 44.10);
+        assert_eq!(ratchet_trail(Some(100.5), 100.2, 100.5, true), 100.5);
+        assert_eq!(ratchet_trail(None, 99.0, 100.5, true), 100.5);
+        assert_eq!(ratchet_trail(Some(100.5), 101.0, 100.5, true), 101.0);
     }
 
     #[test]
